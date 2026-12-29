@@ -554,18 +554,23 @@ function again() {
 function changed() { dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
 let saving = Promise.resolve(true);
 const save = () => (saving = saving.then(write, write));      // one at a time. Resolves to false when work is not on disk
+let visit = 0;                                      // counts the sheets that were opened. An answer about an earlier one must not change the one on the page
 async function write() {
   sync();
   if (!dirty || !name) return !dirty;
   dirty = false;
+  const mine = visit, sent = {name, cells, meta, stamp: stampNow};
   const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => p.tex || p.plot).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
   try {
-    const r = await api('/api/save', {name, cells, results, meta, stamp: stampNow}), j = await r.json();
+    const r = await api('/api/save', {...sent, results}), j = await r.json();
     if (r.status === 409) {
-      name = `${within(name)}${short(name).slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`; stampNow = ''; showName(); stay(); dirty = true;
+      const copy = `${within(sent.name)}${short(sent.name).slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`;
+      if (mine !== visit) { await api('/api/save', {...sent, results, name: copy, stamp: ''}); return true; }
+      name = copy; stampNow = ''; showName(); stay(); dirty = true;
       say('The file changed somewhere else, so this version is now saved as a copy.'); return write();
     }
     if (!r.ok) throw Error(j.error);
+    if (mine !== visit) return true;
     stampNow = j.stamp; if (!$('#status').textContent.includes('copy')) say('Saved'); list();
     return true;
   } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); if (e instanceof TypeError) again(); return false; }
@@ -588,9 +593,12 @@ async function rename(n) {
   if (!n || n === short(name)) return showName();
   if (wrongName(n)) { showName(); return say(wrongName(n)); }
   await save();
-  const wrong = await setName(name, n);
+  const from = name, mine = visit; let wrong = '';
+  const move = async () => { wrong = await setName(from, n); if (!wrong && mine === visit) name = within(from) + n; return true; };
+  await (saving = saving.then(move, move));                                     // no save in between, which would go to the old name
+  if (mine !== visit) return;
   if (wrong) { showName(); return say(wrong); }
-  name = within(name) + n; showName(); stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
+  showName(); stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
 }
 const askName = () => { $('#name').focus(); $('#name').select(); };
 async function list() {
@@ -601,7 +609,7 @@ async function list() {
   return sheets;
 }
 function load(cs, n, st, m = {}, place = '') {
-  touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
+  visit++; touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
   view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false;
   anchor = last = null; gone.length = 0;
@@ -625,7 +633,7 @@ const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' +
 let items = [], order = JSON.parse(sessionStorage.order ?? '{"by":"opened","down":true}');
 async function library() {
   if (name && !await leave()) return stay();
-  turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0; renaming = false;
+  visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0; renaming = false;
   document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
   await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
 }

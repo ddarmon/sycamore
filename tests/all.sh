@@ -3,7 +3,7 @@
 # With ENGINE=webkit in front, only the browser checks run, in the engine of Safari and of Sycamore.app.
 # With PART=browser, PART=math, or PART=rest (Jupyter, and what happens when Sycamore itself fails) in front, only those run. JOBS=2 runs two at once, and PATIENCE=3 waits three times as long for a slow computer.
 # Without the folder, the browser checks are skipped. Needs Chrome and node for those, and uvx (it fetches nbconvert the first time) for the Jupyter check.
-# Uses ports 7451 to 7459 and 7469 and temporary folders. It never touches your sheets.
+# Uses ports 7450 to 7459 and 7469 and temporary folders. It never touches your sheets.
 cd "$(dirname "$0")/.." || exit 1
 PW=${1:+$(cd "$1" && pwd)}; T=$(mktemp -d); PY=${PYTHON:-.venv/bin/python}; export PYTHONDONTWRITEBYTECODE=1
 trap 'exec 2> /dev/null; kill $(cat "$T"/*.pid 2>/dev/null) 2>/dev/null; rm -rf "$T"' EXIT
@@ -11,8 +11,8 @@ run() { n=$1; shift; while [ "$JOBS" ] && [ "$(jobs -rp | wc -l)" -ge "$JOBS" ];
 serve() { mkdir -p "$T/s$1"; SYCAMORE_SECONDS=${2:-20} SYCAMORE_DIR="$T/s$1" SYCAMORE_PORT=745$1 "$PY" -m sycamore > "$T/s$1.log" 2>&1 & echo $! > "$T/$1.pid"; disown; }
 [ "$ENGINE" = webkit ] && PART=browser            # the math does not depend on the browser
 if [ "$PW" ] && [ "${PART:-browser}" = browser ]; then
-  for i in 1 2 3 4 5 6 8 9; do serve $i; done; serve 7 4; u=http://127.0.0.1:745
-  for i in 1 2 3 4 5 6 7 8 9; do curl -s -o /dev/null --retry 90 --retry-delay 1 --retry-connrefused $u$i/ || echo "server $i does not answer"; done
+  for i in 0 1 2 3 4 5 6 8 9; do serve $i; done; serve 7 4; u=http://127.0.0.1:745
+  for i in 0 1 2 3 4 5 6 7 8 9; do curl -s -o /dev/null --retry 90 --retry-delay 1 --retry-connrefused $u$i/ || echo "server $i does not answer"; done
   node tests/warm.mjs "$PW" ${u}1/                # the first start of a browser can be slow
   cat > "$T/start.sh" <<X
 cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY" -m sycamore > "$T/s7.log" 2>&1 & echo \$! > "$T/7.pid"
@@ -22,7 +22,7 @@ X
   wait $W; W=                                     # a dozen browsers at once are too many
   for k in 1 2 3; do run typing$k node tests/typing.mjs "$PW" ${u}8/ $k/3; done; run verdicts node tests/verdicts.mjs "$PW" ${u}8/
   run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
-  run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
+  run slow node tests/slow.mjs "$PW" ${u}0/ "$T/s0"; run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
   wait $W; W=                                     # these depend on time, so the math must not compete with them
 fi
 if [ "${PART:-math}" = math ]; then
