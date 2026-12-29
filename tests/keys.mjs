@@ -1,0 +1,61 @@
+// Jupyter-style keys, checked in the real page. Usage: node keys.mjs <playwright dir> <url> <out dir>
+import {createRequire} from 'module';
+const [,, dir, url, out] = process.argv;
+const {chromium} = createRequire(dir + '/')('playwright-core');
+const b = await chromium.launch({channel: 'chrome', headless: true});
+const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000);
+const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+let bad = 0;
+const is = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
+const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : await p.keyboard.type(ch); };
+const k = async (...ks) => { for (const x of ks) await p.keyboard.press(x); };
+const src = () => p.evaluate(() => sheet.cells.map(c => { const f = sheet.view.get(c.id).field; return c.type === 'math' ? f.value : 'T:' + c.text; }));
+const at = () => p.evaluate(() => [sheet.mode, sheet.cells.findIndex(c => c.id === sheet.last)]);
+const res = i => p.evaluate(i => sheet.view.get(sheet.cells[i].id).res?.parts.map(p => p.error || p.tex || p.kind), i);
+const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
+const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
+await p.goto(url); await p.waitForSelector('math-field'); await newSheet();
+is('a new sheet starts in edit mode', await at(), ['edit', 0]);
+await type('x+1'); await k('Enter'); await type('y'); await k('Escape'); is('Esc', await at(), ['command', 1]);
+await newSheet(); await type('(a + b)'); await k('Enter'); await type('e^x + y'); await k('Enter'); await type('f(y, x in [0, 1])'); is('Space stays inside brackets and leaves an exponent', await src(), ['\\left(a+b\\right)', 'e^{x}+y', 'f\\left(y,x\\in\\left\\lbrack0,1\\right\\rbrack\\right)']);
+await newSheet(); for (const x of ['theta_1:=2', 'y_1:T', 'f_t:=y_1:t', 'sum_i=1^n i']) { await type(x); await k('Enter'); } is(':= leaves a subscript, a range stays', (await src()).slice(0, 4), ['\\theta_1:=2', 'y_{1:T}', 'f_{t}:=y_{1:t}', '\\sum_{i=1}^{n}i']);
+await newSheet(); await type('('); await k('ArrowRight', 'Shift+ArrowLeft'); await type('['); await k('Escape', 'b', 'Enter'); await type('x^2→+y'); await k('Shift+ArrowLeft', 'Shift+ArrowLeft', 'Shift+ArrowLeft'); await type('('); is('a bracket typed over a selection goes around whole parts', await src(), ['\\left\\lbrack\\left(\\right)\\right\\rbrack', '\\left(x^2+y\\right)']);
+await newSheet(); await type('plot(x^2→,x in [-1, 1])'); await k('Enter'); await p.waitForSelector('.plot svg path', {timeout: 20000}); is('a plot is drawn', await p.evaluate(() => [document.querySelectorAll('.plot path').length, document.querySelectorAll('.plot td').length]), [1, 18]);
+await newSheet();
+const typed = [      // what a line becomes when it is typed without Space or an arrow
+  ['x^2+1', 'x^2+1'], ['x_1^2+x_2', 'x_1^2+x_2'], ['x_i/n', '\\frac{x_{i}}{n}'], ['x^-1+2', 'x^{-1}+2'], ['x^1/2', 'x^{\\frac12}'], ['x^-1/2', 'x^{-\\frac12}'], ['x^3/3', '\\frac{x^3}{3}'], ['e^-x^2/2', 'e^{-\\frac{x^2}{2}}'], ['x^2|_x=3 +1', 'x^2\\Bigr|_{x=3}+1'], ['1/x|_x=a+1', '\\frac{1}{x}\\Bigr|_{x=a+1}'], ['[ax^2]_x=0^1+1', '\\left\\lbrack ax^2\\right\\rbrack_{x=0}^1+1'], ['|x|+1', '\\left|x\\right|+1'], ['e^2x', 'e^{2x}'], ['x_t+1', 'x_{t+1}'], ['A_1,2', 'A_{1,2}'], ['f(x_1,x_2)', 'f\\left(x_1,x_2\\right)'],
+  ['hat x_1+1', '\\hat{x}_1+1'], ['bar y=2', '\\bar{y}=2'], ['int x^2 dx', '\\int x^2\\,dx'], ['nabla_w (w^2)', '\\nabla_{w}\\left(w^2\\right)'], ['sum_i=1^n x_i^2', '\\sum_{i=1}^{n}x_{i}^2'], ['|x|+1', '\\left|x\\right|+1'], ['1/|x|', '\\frac{1}{\\left|x\\right|}'],
+  ['||x|-|y||', '\\left|\\left|x\\right|-\\left|y\\right|\\right|'], ['2|x|', '2\\left|x\\right|'], ['X~P', 'X\\sim P'], ['x~~3', 'x\\approx3'], ['E[X^2]', 'E\\left\\lbrack X^2\\right\\rbrack'], ['E[X|Y]', 'E\\left\\lbrack X\\mid Y\\right\\rbrack'], ['E[X^2|Y=1]', 'E\\left\\lbrack X^2\\mid Y=1\\right\\rbrack'],
+  ['E[|X||Y]', 'E\\left\\lbrack\\left|X\\right|\\mid Y\\right\\rbrack'], ['E[E[X|Y]]', 'E\\left\\lbrack E\\left\\lbrack X\\mid Y\\right\\rbrack\\right\\rbrack'], ['X|Y~N(Y,1)', 'X\\mid Y\\sim N\\left(Y,1\\right)'], ['y|mu~N(mu,1)', 'y\\mid\\mu\\sim N\\left(\\mu,1\\right)']];
+for (const [x] of typed) { await type(x); await k('Enter'); } await settle(500);
+(await src()).slice(0, typed.length).forEach((got, i) => is(`typing ${typed[i][0]}`, got, typed[i][1]));
+await newSheet(); await type('x+1'); await k('Shift+Home', '|'); is('| around a selection', (await src())[0], '\\left|x+1\\right|');
+await newSheet(); await type('x+1'); await k('Enter'); await type('y'); await k('Escape');
+await k('a'); is('A adds above and stays in command mode', [await src(), await at()], [['x+1', '', 'y'], ['command', 1]]);
+await k('Enter'); await type('z'); await k('Escape', 'b'); is('B adds below', [await src(), await at()], [['x+1', 'z', '', 'y'], ['command', 2]]);
+await k('d'); is('one D does nothing', (await src()).length, 4);
+await k('d'); is('D D deletes and selects the next cell', [await src(), await at()], [['x+1', 'z', 'y'], ['command', 2]]);
+await k('d', 'j', 'd'); is('D, move, D does not delete', (await src()).length, 3); await k('Escape');
+await k('ArrowUp', 'Shift+ArrowUp'); await k('d', 'd'); is('Shift selects several', await src(), ['y']);
+await k('z'); is('Z brings them back', await src(), ['x+1', 'z', 'y']);
+await k('d', 'd', 'd', 'd', 'd', 'd'); is('deleting everything leaves one empty cell', await src(), ['']);
+await k('z', 'z', 'z'); is('Z three times', (await src()).filter(Boolean).sort(), ['x+1', 'y', 'z']);
+await k('k', 'k', 'k', 'k'); const one = await src(); await k('x'); await k('j', 'v'); is('X then V moves a cell', (await src()).length, one.length);
+await k('c', 'Shift+V'); is('C then Shift+V copies above', (await src()).length, one.length + 1);
+await k('m'); is('M makes text', (await src())[(await at())[1]].startsWith('T:'), true); await k('y'); is('Y goes back to math', (await src())[(await at())[1]].startsWith('T:'), false);
+await k('b', 'm', 'Enter'); await type('some prose'); await k('Shift+Enter'); is('prose kept, next cell selected', [(await src()).includes('T:some prose'), (await at())[0]], [true, 'command']);
+await newSheet();
+await type('1/2→+1/3'); await k('Control+Enter'); await settle(500); is('Control+Return runs in place', [await at(), await res(0)], [['command', 0], ['\\frac{5}{6}']]);
+await k('Enter'); await k('Alt+Enter'); is('Option+Return adds below in edit mode', [await at(), (await src()).length], [['edit', 1], 2]);
+await type('beta_1→:=9/10→,beta_2→:=0.999,eta:=1/100'); await k('Enter'); await type('M_0→:=V_0→:=0'); await k('Enter'); await type('a,b:=1,2'); await k('Enter'); await type('x,y in RR,n in NN'); await k('Enter'); await type('u=1,v=2'); await k('Enter'); await settle(900);
+is('several definitions', await res(1), ['\\frac{9}{10}', '\\frac{999}{1000}', '\\frac{1}{100}']);
+is('chained definition', await res(2), ['0', '0']); is('names then values', await res(3), ['1', '2']); is('several declarations', await res(4), ['decl', 'decl']);
+await p.screenshot({path: out + '/keys.png'});
+await p.locator('.err button').first().click(); await settle(600); is('Define all of these', await res(5), ['1', '2']);
+await k('Escape', 'j', 'm', 'Enter'); await type('Starting values'); 
+is('no page errors so far', errs, []);
+is('text size while editing', await p.evaluate(() => getComputedStyle(document.activeElement).fontSize), '17px');
+await p.screenshot({path: out + '/keys2.png'});
+await k('Shift+Enter'); await type('r:=1;s:=2,w:=r+s;w'); await k('Enter'); await p.waitForFunction(() => sheet.view.get(sheet.cells.at(-2).id).res?.parts, null, {timeout: 15000}).catch(() => {}); await settle(100); is('semicolons', await p.evaluate(() => sheet.view.get(sheet.cells.at(-2).id).res?.parts.map(p => p.error || p.tex)), ['1', '2', '3', '3']);
+is('no page errors', errs, []);
+await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS');

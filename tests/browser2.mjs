@@ -1,0 +1,23 @@
+import {createRequire} from 'module';
+const [,, dir, url, out] = process.argv;
+const {chromium} = createRequire(dir + '/')('playwright-core');
+const b = await chromium.launch({channel: 'chrome', headless: true});
+const p = await b.newPage({viewport: {width: 1100, height: 1900}});
+const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+const type = async s => { for (const ch of s) { if (ch === '→') await p.keyboard.press('ArrowRight'); else if (ch === '⏎') { await p.keyboard.press('Enter'); await p.waitForTimeout(150); } else if (ch === '⌘') await p.keyboard.press('Meta+b'); else await p.keyboard.type(ch); } };
+const dump = async t => console.log(t, (await p.evaluate(() => sheet.cells.map(c => { const v = sheet.view.get(c.id).res || {}, r = {...v.parts?.[0], num: v.num}; return [r.num || '-', r.reading || '', c.latex ?? c.text.slice(0, 30), r.error || r.checks?.map(k => k.status + ' ' + (k.note || k.tex || '')).join(';') || (r.tex || '') + (r.near ? ' ~ ' + r.near : '')].join('  |  '); }))).join('\n   '));
+p.setDefaultTimeout(4000); process.on('uncaughtException', async e => { console.log(e.message.slice(0,200)); await dump('AT FAILURE'); console.log('status:', await p.textContent('#status'), await p.evaluate(() => [...document.querySelectorAll('.cell')].map(c => c.className + ' ' + c.textContent.slice(0,80)))); await p.screenshot({path: out + '/fail.png'}); console.log(errs); process.exit(1); });
+const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
+const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
+await p.goto(url); await p.waitForSelector('math-field'); await newSheet();
+await type('h(1-x)⏎'); await settle(900);
+await p.click('.err button'); await settle(1200);          // "h is a number"
+await p.evaluate(() => sheet.focus(sheet.cells.at(-1).id));
+await type('q=3⏎'); await settle(700); await p.click('.err button'); await settle(700);
+await p.evaluate(() => sheet.focus(sheet.cells.at(-1).id));
+await type('⌘a in RR^2⏎'); await type('norm⌘a→^2⏎'); await type('⌘a^T→⌘a⏎'); await type('x^2→=2⏎'); await settle(900);
+await type('solve('); await p.evaluate(() => [...document.querySelectorAll('.num')].filter(n => n.textContent).at(-1).dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true}))); await type('→,x)⏎'); await settle(1500);
+await dump('A'); await settle(1200);
+await p.screenshot({path: out + '/ui2.png'});
+await p.reload(); await settle(2500); await dump('RELOADED');
+console.log('errors', errs.slice(0, 5)); await b.close();

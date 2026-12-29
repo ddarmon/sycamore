@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="token" content="%TOKEN%"><meta name="version" content="%VERSION%">
+<title>Sycamore</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/vendor/mathlive-fonts.css"><link rel="stylesheet" href="/vendor/mathlive-static.css"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <input id="name" aria-label="Sheet name" spellcheck="false">
+  <select id="open" aria-label="Open a sheet"></select>
+  <button id="new">New sheet</button>
+  <span id="status" role="status"></span>
+  <button id="update" hidden>Sycamore was updated: reload</button>
+  <span class="gap"></span>
+  <button id="help" title="In command mode: H">Help</button>
+</header>
+<div id="tools" role="toolbar" aria-label="Insert">
+  <button data-add="math" title="Control+M">+ Math</button><button data-add="text" title="Control+T">+ Text</button><span class="bar"></span>
+  <button id="bold" title="Command+B: bold for vectors and matrices"><b>B</b></button>
+  <button id="ref" title="Command+L: use an earlier result">(n)</button>
+  <span id="palette"></span><span class="gap"></span>
+  <span id="mode"><span class="for-edit"><kbd>Esc</kbd> command mode</span><span class="for-command"><kbd>Return</kbd> edit &nbsp;<kbd>A</kbd> <kbd>B</kbd> add &nbsp;<kbd>D</kbd><kbd>D</kbd> delete</span></span>
+</div>
+<dialog id="keys"><form method="dialog"><button>Close</button></form><h2 tabindex="-1" autofocus>Help</h2>
+<h3>Typing math</h3><table>
+<tr><td><kbd>/</kbd> <kbd>^</kbd> <kbd>_</kbd></td><td>a fraction, an exponent, a subscript, as you type. Each opens a box, and the box ends by itself where that is clear: <code>x_1^2+1</code>, <code>x^2/2</code>, <code>x_i/n</code></td></tr>
+<tr><td><kbd>Space</kbd></td><td>ends every open box, up to the nearest bracket. A sum with a letter stays in its box until then: <code>x^n+1</code> is one exponent, and <code>x^n +1</code> is not. The same goes for <code>a/b+c</code> and <code>a/b +c</code></td></tr>
+<tr><td><kbd>(</kbd></td><td>brackets around a whole numerator, denominator, or exponent only group, and go away: <code>(a+b)/(c+d)</code></td></tr>
+<tr><td><kbd>|</kbd> <kbd>~</kbd></td><td>absolute value, or "given" inside E, Var, Cov, and P. <kbd>~</kbd> gives a variable its distribution</td></tr>
+<tr><td><kbd>⌘B</kbd></td><td>the next letter (or the selection) is bold: a vector or a matrix</td></tr>
+<tr><td><kbd>⌘L</kbd></td><td>inserts an earlier result by its number. Clicking the number works too</td></tr>
+<tr><td>words</td><td>Greek letters, sqrt, sum, prod, int, lim, in, RR, NN, inf, nabla, partial, odot, norm, tr, det, iid, ind, perp, Phi, Gamma. <code>xbar</code>, <code>thetahat</code>, and <code>hat x</code> put the accent on top</td></tr>
+<tr><td>limits</td><td><code>int_0^1 x^2 dx</code>, &nbsp;<code>sum_i=1^n x_i</code></td></tr></table>
+<h3>What a line can be</h3><table>
+<tr><td>an expression</td><td>is worked out exactly</td></tr>
+<tr><td>a definition</td><td><code>beta:=9/10</code>, &nbsp;<code>f(x):=x^2</code>, &nbsp;or a rule for every t such as <code>M_t:=beta M_t-1 +g_t</code>. The latest definition above a line counts. Several at once: <code>a:=1,b:=2</code> &nbsp;or&nbsp; <code>a,b:=1,2</code> &nbsp;or&nbsp; <code>a:=b:=0</code></td></tr>
+<tr><td>a claim</td><td><code>(a+b)^2=a^2+b^2</code> &nbsp;gives True (proved), Not always true (with a counterexample), or Not proved. A line that starts with = continues the line above</td></tr>
+<tr><td>a set</td><td><code>x in (0,1)</code>, &nbsp;<code>n in NN</code>, &nbsp;<code>⌘Bw in RR^d</code>, &nbsp;<code>⌘BX in RR^n*d</code>, &nbsp;<code>f:RR->RR</code>. Undeclared names are real numbers</td></tr>
+<tr><td>a function of each entry</td><td><code>sigma(⌘BX⌘Bw)</code>, &nbsp;<code>e^⌘Bz /(⌘B1^T e^⌘Bz)</code>, &nbsp;<code>ln(⌘Bp)</code>. A bold 1 is a vector of ones that takes its size from the line. With sizes such as n and d, a result holds for every size</td></tr>
+<tr><td>a sum over samples</td><td><code>⌘Bx_i in RR^d</code> makes every 𝐱ᵢ a vector. Then <code>sum_i=1^n y_i ⌘Bx_i</code>, &nbsp;<code>sum_i=1^n (y_i-⌘Bw^T⌘Bx_i)^2</code>, and their gradients work for every n and d</td></tr>
+<tr><td>a random variable</td><td><code>X~N(mu,sigma^2)</code>, &nbsp;<code>X_i iid N(0,1)</code>, &nbsp;<code>y_i ind N(beta x_i,sigma^2)</code> when the parameters change with i, &nbsp;<code>X~P</code> for any distribution, &nbsp;<code>X perp Y</code> for independent. Then <code>E[X^2]</code>, <code>Var(X)</code>, <code>Cov(X,Y)</code>. Vectors work too, after a line with their size</td></tr>
+<tr><td>a probability</td><td><code>P(X&lt;=1)</code>, &nbsp;<code>P(a&lt;X&lt;=b)</code>, &nbsp;<code>P(|X-mu|&gt;c)</code> &nbsp;<code>P(X&gt;1,Y&gt;1)</code>, &nbsp;<code>P(X&lt;1 cup X&gt;2)</code>, and with something given, <code>P(X&gt;2|X&gt;1)</code> or <code>P(D=1|T=1)</code>. <code>Phi^-1(0.975)</code> is a normal quantile</td></tr>
+<tr><td>given a variable</td><td><code>E[X|Y]</code>, &nbsp;<code>Var[X|Y]</code>, &nbsp;<code>E[X|Y=2]</code>, &nbsp;after a line that gives the distribution: <code>X|Y~N(Y,1)</code></td></tr>
+<tr><td>a value at a point</td><td><code>f(x)|_x=3</code>, &nbsp;<code>[x^2]_0^1</code>, &nbsp;<code>f'(3)</code></td></tr>
+<tr><td>a command</td><td><code>solve(x^2=4,x)</code>, &nbsp;<code>solve(x+y=3,x-y=1,x,y)</code>, &nbsp;<code>taylor(e^x,x=0,3)</code>, &nbsp;<code>plot(x^2,x in [-1,1])</code> &nbsp;with up to four functions, and expand, factor, simplify, subs</td></tr></table>
+<h3>Running</h3><table>
+<tr><td><kbd>Return</kbd></td><td>run and edit the next line (in a math line)</td></tr>
+<tr><td><kbd>⇧Return</kbd></td><td>run and select the next cell</td></tr>
+<tr><td><kbd>⌃Return</kbd></td><td>run and stay</td></tr>
+<tr><td><kbd>⌥Return</kbd></td><td>run and add a line below</td></tr></table>
+<h3>Command mode (press <kbd>Esc</kbd>)</h3><table>
+<tr><td><kbd>Return</kbd></td><td>edit the selected cell</td></tr>
+<tr><td><kbd>A</kbd> <kbd>B</kbd></td><td>new cell above, below</td></tr>
+<tr><td><kbd>D</kbd> <kbd>D</kbd></td><td>delete. <kbd>Z</kbd> brings it back</td></tr>
+<tr><td><kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>⇧V</kbd></td><td>cut, copy, paste below, paste above. Copying also puts Markdown on the clipboard</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>K</kbd> <kbd>J</kbd></td><td>move. With <kbd>⇧</kbd>, select several cells</td></tr>
+<tr><td><kbd>M</kbd> <kbd>Y</kbd></td><td>change to text, to math. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> make a heading</td></tr>
+<tr><td><kbd>S</kbd> <kbd>H</kbd></td><td>save, show this help</td></tr></table>
+</dialog>
+<main id="sheet"></main>
+<script type="module" src="/app.js"></script>
+</body></html>

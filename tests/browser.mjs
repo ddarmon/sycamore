@@ -1,0 +1,23 @@
+// Types into the real page with real key presses. Usage: node browser.mjs <playwright dir> <url> <out dir>
+import {createRequire} from 'module';
+const [,, dir, url, out] = process.argv;
+const {chromium} = createRequire(dir + '/')('playwright-core');
+const b = await chromium.launch({channel: 'chrome', headless: true});
+const p = await b.newPage({viewport: {width: 1100, height: 1500}});
+const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+await p.goto(url); await p.waitForSelector('math-field'); await p.waitForTimeout(700);
+const type = async s => { for (const ch of s) { if (ch === '→') await p.keyboard.press('ArrowRight'); else if (ch === '⏎') { await p.keyboard.press('Enter'); await p.waitForTimeout(120); } else if (ch === '⌘') await p.keyboard.press('Meta+b'); else await p.keyboard.type(ch); } };
+await type('a/b→+c/d⏎');
+await type('beta_1→:=9/10⏎');
+await type('1-beta_1→^2⏎');
+await type('beta(1-x)⏎');
+await type('x^12→+1⏎');
+await type('sqrtx→+x*x⏎');
+await type('(a+b)^2→=a^2→+2ab+b^2⏎');
+await type('f(x):=x^2⏎');
+await type('int0→1→x^2→dx⏎');
+await p.waitForTimeout(2500);
+await p.screenshot({path: out + '/ui1.png'});
+console.log(JSON.stringify(await p.evaluate(() => sheet.cells.map(c => [c.latex, sheet.view.get(c.id).res?.parts[0]?.reading || sheet.view.get(c.id).res?.parts[0]?.error, sheet.view.get(c.id).res?.parts[0]?.tex])), null, 0).replaceAll('],[', '],\n['));
+console.log('errors', errs.slice(0, 5));
+await b.close();

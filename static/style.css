@@ -1,0 +1,39 @@
+:root{color-scheme:light dark;--bg:#fbfaf7;--ink:#1f2328;--dim:#6a6f76;--line:#dedbd3;--card:#fff;--blue:#1c56b8;--sel:#1c56b812;--ok:#1a7340;--bad:#b3261e;--ask:#8a5a00;--askbg:#fff6df;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600}
+@media (prefers-color-scheme:dark){:root{--bg:#17191c;--ink:#e6e6e3;--dim:#9aa0a8;--line:#34383e;--card:#1f2226;--blue:#86b1ff;--sel:#86b1ff1f;--ok:#6fd096;--bad:#ff938a;--ask:#f0c264;--askbg:#33290f;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,system-ui,sans-serif}
+header,#tools{display:flex;gap:8px;align-items:center;padding:8px 20px;flex-wrap:wrap}
+header{padding-top:12px}#tools{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.gap{flex:1}.bar{width:1px;height:20px;background:var(--line)}
+#name{font-family:inherit;font-size:19px;font-weight:600;line-height:1.3;border:1px solid transparent;background:none;color:inherit;padding:3px 6px;border-radius:6px;width:auto;field-sizing:content;min-width:160px;max-width:44vw}
+#open{max-width:150px}
+#name:hover,#name:focus{border-color:var(--line)}
+button,select{font:inherit;font-size:14px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;min-height:30px}
+button:hover{border-color:var(--blue)}:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#status{color:var(--dim);font-size:14px}#palette{display:flex;gap:4px;flex-wrap:wrap}#palette button{min-width:34px;padding:2px 7px}
+main{max-width:900px;margin:18px auto 50vh;padding:0 20px}
+.cell{position:relative;display:grid;grid-template-columns:1fr 58px;padding:5px 0 5px 12px;border-left:3px solid transparent}
+.cell{border-radius:4px;outline:none}body[data-mode=edit] .cell.cur{border-left-color:var(--ok)}.cell.sel{border-left-color:var(--blue);background:var(--sel)}
+.cell>*{grid-column:1;min-width:0}
+math-field{width:100%;font-size:21px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 9px;--caret-color:var(--blue);--selection-background-color:#9cc1ff88;--hue:215}
+math-field::part(virtual-keyboard-toggle),math-field::part(menu-toggle){display:none}
+math-field:focus-within{outline:2px solid var(--blue);outline-offset:0}
+.num{grid-column:2;grid-row:1;align-self:center;justify-self:end;border:0;background:none;color:var(--dim);font-size:16px;padding:2px 6px}
+.read{color:var(--dim);font-size:15px;padding:3px 10px 5px;overflow-x:auto;overflow-y:hidden}
+.out{font-size:21px;padding:5px 10px 3px;overflow-x:auto;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.wrap{line-height:2}.wrap>span{display:inline-block}.near{color:var(--dim);font-size:18px}.check{font-size:16px;padding:2px 10px}.true{color:var(--ok)}.false{color:var(--bad)}.open{color:var(--ask)}.check .more{display:block;color:var(--ink)}
+.err{margin:5px 0 3px;padding:7px 11px;border-radius:7px;font-size:15px;background:var(--askbg);color:var(--ask)}
+.err button{margin:5px 8px 0 0;color:var(--ink)}
+.many{display:flex;flex-wrap:wrap;gap:0 26px;align-items:center}.many .more,.many .err,.many pre,.many .read{flex-basis:100%}.many .out{padding-right:0}.more{display:none;gap:5px;flex-wrap:wrap;padding:2px 10px 4px}.cell.cur .more{display:flex}.more button{font-size:13px;min-height:26px;padding:1px 8px}
+.plot{padding:6px 10px 2px}.pic{position:relative;max-width:680px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px}.pic svg{display:block;width:100%;height:auto}
+.tip{position:absolute;top:14px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:14px;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #0002}.tip[hidden]{display:none}
+.key{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}.keys-row{display:flex;flex-wrap:wrap;gap:4px 24px;padding:6px 4px 0}.rule{stroke:var(--dim);stroke-width:1}.dot{stroke:var(--card);stroke-width:2}
+.plot details{color:var(--dim);font-size:14px;padding:3px 4px}.plot summary{cursor:pointer}.plot td,.plot th{padding:1px 18px 1px 0;text-align:right;font-weight:400;font-variant-numeric:tabular-nums}
+pre{margin:4px 10px;padding:8px 11px;background:var(--card);border:1px solid var(--line);border-radius:7px;font-size:13px;overflow-x:auto}
+.stale .out,.stale .read,.stale .check{opacity:.35;transition:opacity .15s}
+.piece{display:inline-block}
+textarea[hidden]{display:none}.prose{padding:2px 10px;cursor:default;min-height:28px;font-size:17px}.prose h1{font-size:25px;margin:.5em 0 .2em}.prose h2{font-size:20px;margin:.6em 0 .2em}.prose h3{font-size:17px;margin:.6em 0 .2em}.prose p{margin:.35em 0}.prose:empty::before{content:"Empty text block. Double-click or press Return to write.";color:var(--dim)}
+textarea{display:block;width:100%;font-family:inherit;font-size:17px;line-height:1.55;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 10px;resize:none;overflow:hidden}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);max-width:640px}dialog td{padding:4px 12px 4px 0;vertical-align:top}kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font:14px ui-monospace,monospace}
+#mode{color:var(--dim);font-size:14px;white-space:nowrap}@media(max-width:1080px){#mode{display:none}}body[data-mode=command] .for-edit,body[data-mode=edit] .for-command{display:none}#keys{max-width:760px}#keys form{position:sticky;top:0;float:right}#keys h2{margin:0;outline:0}#keys td:first-child,#keys code{white-space:nowrap}#keys h3{margin:14px 0 4px;font-size:16px}
+@media print{:root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#000}header,#tools,.more,.read,.err button,.plot details{display:none!important}main{margin:0;max-width:none}.cell{border:0!important;background:none!important;break-inside:avoid;padding:2px 0}math-field{border:0;padding:2px 0;outline:0!important}.cell:has(math-field):not(:has(.num:not(:empty))):last-child{display:none}}
+.keys th{text-align:left}#keys code{font:14px ui-monospace,monospace;background:var(--sel);border-radius:4px;padding:1px 5px}
