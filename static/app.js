@@ -1,5 +1,5 @@
 import {MathfieldElement, convertLatexToMarkup} from '/vendor/mathlive.min.mjs';
-import {here, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex} from '/typing.js';
+import {here, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex, plainScripts, unbold} from '/typing.js';
 MathfieldElement.fontsDirectory = '/vendor/fonts';
 MathfieldElement.soundsDirectory = null;
 MathfieldElement.plonkSound = null;
@@ -60,12 +60,14 @@ const say = s => { $('#status').textContent = s; };
 const longNames = () => Object.fromEntries(cells.flatMap(c => [...(c.latex ?? '').matchAll(/\\mathrm\{([a-zA-Z]{2,})\}\s*(?:\\left\([^:=]*?\\right\))?\s*:=/g)]).map(m => [m[1], `\\mathrm{${m[1]}}`]));      // KL is typed as KL once it is defined
 const cellOf = id => cells.find(c => c.id === id);
 
+// Formulas in text, \[ \] and $$ $$, \( \) and $ $, and code, in which none of these count. \\[2pt] is a line break inside a formula.
+const MATH = /(?<!\\)\\\[([^]+?)\\\]|\$\$([^$]+)\$\$|(?<!\\)\\\(([^]+?)\\\)|\$([^$\n]+)\$|`([^`]+)`/g;
 function prose(src) {
   const inline = s => {
     const keep = [];
-    s = s.replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$|`([^`]+)`/g, (m, d, i, c) => { keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(d ?? i, d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
+    s = s.replace(MATH, (m, d1, d2, i1, i2, c) => { const d = d1 ?? d2; keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(d ?? i1 ?? i2, d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
     s = esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    return s.replace(/\u0001(\d+)\u0001/g, (m, k) => keep[k]);
+    return s.replace(/\u0001(\d+)\u0001([.,;:!?)\]]*)/g, (m, k, end) => end ? `<span class="whole">${keep[k]}${end}</span>` : keep[k]);      // a period stays on the line of its formula
   };
   src = src.replace(/^(?![-*] |\d+\. )(.*\S.*)\n(?=[-*] |\d+\. )/gm, '$1\n\n').replace(/^(#{1,3} .*)\n(?=\S)/gm, '$1\n\n');      // a list or a paragraph right below a line
   return src.trim().split(/\n\s*\n/).filter(Boolean).map(b => {
@@ -75,6 +77,16 @@ function prose(src) {
     if (/^\d+\. /.test(b)) return `<ol start="${parseInt(b)}">` + b.split(/\n(?=\d+\. )/).map(x => `<li>${inline(x.replace(/^\d+\. /, ''))}</li>`).join('') + '</ol>';
     return `<p>${inline(b)}</p>`;
   }).join('');
+}
+// While text is typed: a formula that has no end yet is shown as far as it goes.
+function draft(src) {
+  const rest = src.replace(MATH, m => ' '.repeat(m.length)), start = rest.match(/\$\$|(?<!\\)\\[[(]|\$(?=[\\a-zA-Z({])/);
+  if (!start) return prose(src);
+  const at = start.index, mark = /^(\$\$|\\\[)$/.test(start[0]) ? '$$' : '$', end = mark === '$' && src.indexOf('\n', at) >= 0 ? src.indexOf('\n', at) : src.length;
+  let body = src.slice(at + start[0].length, end).trim().replace(/\$+$/, '').replace(/\\[a-zA-Z]*$/, m => words[m.slice(1)] || /^\\(mathbf|boldsymbol|frac|sqrt|hat|bar)$/.test(m) ? m : '');      // a \\command that is half typed
+  const open = body.replace(/\\[{}]/g, '').split('').reduce((n, c) => c === '{' ? n + 1 : c === '}' ? Math.max(0, n - 1) : n, 0);
+  body = body.replace(/\n\s*\n/g, '\n') + '}'.repeat(open);
+  return prose(src.slice(0, at) + (body.trim() ? mark + body + mark : '') + src.slice(end));
 }
 const message = s => esc(s).replace(/\$([^$]+)\$/g, (m, t) => tex(t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'), true));
 
@@ -89,6 +101,7 @@ function build(c) {
   el.append(grip(c));
   if (c.type === 'math') {
     const f = v.field = new MathfieldElement();
+    plainScripts(f);
     el.append(f);
     Object.assign(f, {smartSuperscript: false, smartFence: true, smartMode: false, removeExtraneousParentheses: false, onInsertStyle: () => ({}), mathVirtualKeyboardPolicy: 'manual', popoverPolicy: 'off'});
     f.setAttribute('aria-label', 'Math');
@@ -101,7 +114,7 @@ function build(c) {
       f.menuItems = [];
       f.keybindings = f.keybindings.filter(k => !['ctrl+m', 'ctrl+t', 'cmd+b', 'cmd+l'].includes(k.key) && !(k.key === '[Escape]' && k.ifMode === 'math'));
       const was = c.latex, kept = now.find(s => s.id === c.id);
-      f.setValue(was, {silenceNotifications: true});
+      f.setValue(unbold(was), {silenceNotifications: true});
       c.latex = f.value;
       if (kept?.latex === was) kept.latex = c.latex;      // MathLive's spelling of the same formula is not a change to undo
       v.ready = true;
@@ -182,13 +195,17 @@ function build(c) {
     if (c.type === 'raw') return el;
     area.value = c.text; area.hidden = true; area.rows = 1; area.setAttribute('aria-label', 'Text');
     el.append(area);
-    const fit = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; };
-    v.edit = () => { show.hidden = true; area.hidden = false; fit(); area.focus(); };
+    const preview = () => {                           // below the box, from the start
+      try { show.innerHTML = draft(area.value); } catch { return; }
+      const r = el.getBoundingClientRect(); if (r.bottom > innerHeight && r.height < innerHeight * .7) el.scrollIntoView({block: 'nearest'});
+    };
+    const fit = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; preview(); };
+    v.edit = () => { el.classList.add('writing'); area.hidden = false; fit(); area.focus(); };
     show.ondblclick = v.edit;
     v.fit = fit;
     area.oninput = e => { c.text = area.value; fit(); changed({fresh: !/^\S+$/.test(e.data ?? '')}); };
     area.onfocus = () => editing(c.id);
-    area.onblur = () => { show.innerHTML = prose(c.text); show.hidden = false; area.hidden = true; };
+    area.onblur = () => { show.innerHTML = prose(c.text); show.hidden = false; area.hidden = true; el.classList.remove('writing'); };
     area.onkeydown = e => {
       place(c.id, area.selectionStart);
       if (runKeys(e, c.id)) return;
@@ -315,9 +332,9 @@ function convert(c, type) {
   let body;
   if (type === 'text') body = {text: c.latex.trim() ? `$${strip(c.latex)}$` : ''};
   else {
-    const m = c.text.trim().match(/^\$\$?([^$]+)\$?\$$/);
+    const m = c.text.trim().match(/^(?:\$\$?([^$]+)\$?\$|\\\[((?:(?!\\\])[^])+)\\\]|\\\(((?:(?!\\\))[^])+)\\\))$/);
     if (!m && c.text.trim()) { say('This text is not a single formula, so it stays text.'); return c; }
-    body = {latex: m ? m[1] : ''};
+    body = {latex: m ? (m[1] ?? m[2] ?? m[3]).trim() : ''};
   }
   const i = index(c.id), next = {id: c.id, type, ...body};
   const old = view.get(c.id).el;

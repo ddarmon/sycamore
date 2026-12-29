@@ -58,3 +58,4 @@ body[data-page=library] :is(#name,#open,#tools,#sheet,.in-sheet,#mode),body[data
 .block math-field{border-color:transparent;background:none}.block.joined{padding-top:0;border-top-left-radius:0}.block.goes-on{padding-bottom:0;border-bottom-left-radius:0}.block:not(.goes-on){padding-bottom:10px}
 .joined>.grip{display:none}.near-grip .grip{opacity:.75}@media print{.block::before{display:none}}
 .veiled{padding:2px 10px 4px}.veiled button{font-size:13px;min-height:26px;padding:1px 8px;color:var(--dim)}.many .veiled{flex-basis:100%}@media print{.veiled{display:none}}
+.whole{white-space:nowrap}.writing .prose{order:2;margin-top:6px;padding:4px 10px;border-left:2px solid var(--line);border-radius:0;color:var(--dim)}.writing textarea{order:1}.writing .prose:empty::before{content:"Preview";opacity:.6}

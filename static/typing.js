@@ -18,6 +18,35 @@ const bracket = x => x?.type === 'leftright' && x.leftDelim === '(' && x.rightDe
 const value = a => a.type === 'leftright' ? '#' : a.command === '\\ast' ? '*' : a.value ?? '#';
 const symbols = atoms => atoms.map(a => value(a).length === 1 ? value(a).replace('\u2212', '-') : '#').join('');      // one character for each atom
 
+// MathLive gives the ^ of a bold A the style of the A, writes A^T as \mathbf{A^{T}}, and draws the T bold when it loads that again.
+// Without a style of its own the ^ or _ stands outside: \mathbf{A}^{T}, and \mathbf{x}_{\mathbf{j}} when the j is bold too.
+const written = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(customElements.get('math-field').prototype), 'value') ?? Object.getOwnPropertyDescriptor(customElements.get('math-field').prototype, 'value');
+export function plainScripts(f) {
+  Object.defineProperty(f, 'value', {configurable: true, set(s) { written.set.call(f, s); }, get() {
+    if (f._mathfield) for (const a of model(f).atoms) if (a.type === 'subsup' && a.style?.variantStyle) { const {variant, variantStyle, ...style} = a.style; a.style = style; a.isDirty = true; }
+    return written.get.call(f);
+  }});
+}
+// The same for a line saved before this: \mathbf{A^{T}x} is \mathbf{A}^{T}\mathbf{x}. A script that says it is bold stays bold.
+export function unbold(s) {
+  const end = (s, i) => { if (s[i] !== '{') return i + (s.slice(i).match(/^\\([a-zA-Z]+|.)/)?.[0].length ?? 1); let d = 0; for (let j = i; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === '{') d++; else if (s[j] === '}' && !--d) return j + 1; } return -1; };
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const m = s.slice(i).match(/^\\(mathbf|boldsymbol)(?=\{)/), stop = m ? end(s, i + m[0].length) : -1;
+    if (stop < 0) { const n = s[i] === '\\' ? 2 : 1; out += s.slice(i, i + n); i += n; continue; }
+    const body = s.slice(i + m[0].length + 1, stop - 1); i = stop;
+    let run = '', made = '', depth = 0;
+    const close = () => { if (run.trim()) made += `${m[0]}{${run}}`; run = ''; };
+    if (/^\s*[\^_]/.test(body) || /\\(begin|left|frac|sqrt)/.test(body)) { out += `${m[0]}{${body}}`; continue; }
+    for (let k = 0; k < body.length;) {
+      if (/[\^_]/.test(body[k]) && !depth) { const e = end(body, k + 1); if (e < 0) { run += body.slice(k); break; } close(); made += body.slice(k, e); k = e; continue; }
+      const n = body[k] === '\\' ? 2 : 1; if (n === 1) depth += body[k] === '{' ? 1 : body[k] === '}' ? -1 : 0; run += body.slice(k, k + n); k += n;
+    }
+    close(); out += made;
+  }
+  return out;
+}
+
 // The small box the cursor is in, or null directly inside a bracket or on the main line.
 function box(f) {
   const x = here(f), up = x?.parent, side = x?.parentBranch;
