@@ -305,7 +305,7 @@ function markdown(cs) {      // for pasting into a note, an email, or a chat
     if (c.type === 'raw') return '```python\n' + c.text + '\n```';
     const r = view.get(c.id)?.res, p = r?.parts ?? [], line = strip(c.latex);
     const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.tex ? `: $${k.tex}$` : k.note ? `: ${k.note}` : '') + (k.more ? ` ${k.more}` : ''));
-    const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? ' = ' + p[0].tex : '';
+    const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? (p[0].numbers && !p[0].numbers.near && same(p[0].numbers.tex) !== same(p[0].tex) ? ' = ' + p[0].numbers.tex : '') + ' = ' + p[0].tex : '';
     return line.trim() ? `$$\n${line}${value}\n$$` + (said.length ? `\n\n${said.join('. ')}` : '') : '';
   }).filter(Boolean).join('\n\n') + '\n';
 }
@@ -334,7 +334,7 @@ function commandKey(e) {
     v: () => paste(false), V: () => paste(true), z: undoRemove,
     d: () => { if (two === 'dd') remove(picked().map(c => c.id)); else pending = 'd'; },
     m: () => { for (const c of picked()) convert(c, 'text'); evaluate(); command(last, true); }, y: () => { for (const c of picked()) convert(c, 'math'); evaluate(); command(last, true); },
-    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
+    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), n: toggleNumbers, s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
   if (acts[k]) { e.preventDefault(); e.stopPropagation(); acts[k](); }
 }
 document.addEventListener('keydown', e => {
@@ -342,6 +342,7 @@ document.addEventListener('keydown', e => {
   if (!name) return libraryKey(e);
   if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); dirty = true; save(); return; }
   if ($('#keys').open) return;
+  if (e.key === 'F2') { e.preventDefault(); return askName(); }
   const a = document.activeElement;
   if (mode === 'command' && last && (a === document.body || a?.classList.contains('cell'))) commandKey(e);
 });
@@ -386,6 +387,9 @@ function askRef() {
   const c = target(), n = prompt('Number of the result to insert:');
   if (n) { const hit = cells.find(x => view.get(x.id).res?.num === +n); last = c?.id; hit ? insertRef(hit.id) : say(`There is no result (${n}).`); }
 }
+let numbers = localStorage.numbers === '1';
+const showNumbers = () => $('#numbers').setAttribute('aria-pressed', numbers);
+function toggleNumbers() { numbers = !numbers; localStorage.numbers = numbers ? '1' : '0'; showNumbers(); evaluate(); }
 const showBold = () => $('#bold').setAttribute('aria-pressed', boldNext);
 function bold() {
   const c = target(); if (!c) return;
@@ -432,6 +436,11 @@ function paintPart(r, p, o, many, source, typed) {
   const above = sheet.cells.slice(0, sheet.cells.findIndex(c => c.id === r.id)).flatMap(c => sheet.view.get(c.id)?.res?.parts || []).map(q => q.note || '').join(' ');
   const note = (p.note || '').replace(/\S+ is applied to each entry of the vector\.\s*/g, t => above.includes(t.trim()) ? '' : t);      // said once is enough
   if (note.trim()) div('read', message(note));
+  const put = p.numbers && ![p.tex, p.name ? p.rhs : p.reading].some(t => same(t ?? '') === same(p.numbers.tex)) ? p.numbers : null;
+  const numbered = (t, after = '', near = '') => {      // each piece can move to a line of its own
+    const parts = [t, after].filter(Boolean), d = div('out chain', parts.map(x => `<span>${tex(x)}</span>`).join('') + (near ? `<span class="near">${tex('\\approx ' + near)}</span>` : ''));
+    parts.forEach((x, i) => { if (x.length > 60) fit(d.children[i], x); });
+  };
   if (p.error) {
     const d = div('err', message(p.error)), row = document.createElement('div');
     for (const ch of p.choices || []) {
@@ -448,6 +457,7 @@ function paintPart(r, p, o, many, source, typed) {
     }
     if (row.children.length) d.append(row);
   } else if (p.checks) {
+    if (put) numbered(put.tex);
     const said = {true: 'True', false: 'Not always true:', open: 'Not proved.'};
     for (const k of p.checks) div('check ' + k.status, `<b>${said[k.status]}</b> ${k.tex ? k.tex.split(/(?<=,)\\; /).map(t => `<span class="piece">${tex(t, true)}</span>`).join(' ') : message(k.note || '')}${k.more ? `<span class="more">${message(k.more)}</span>` : ''}`);
   } else if (p.plot) {
@@ -456,11 +466,14 @@ function paintPart(r, p, o, many, source, typed) {
     const left = p.name || (many ? p.reading : ''), echo = same(p.name ? p.rhs : p.reading) === same(p.tex);
     const plain = /^-?(\d+|\\frac\{\d+\}\{\d+\})$/.test(p.tex.replace(/\s/g, '')), literal = p.name && /^-?[\d.]+$/.test(p.rhs || '');      // no need to repeat a typed 9/10 as 0.9
     const long = p.name && p.tex.length > 90 && p.tex.length > 2 * (p.rhs ?? '').length;      // L := ... written out without the names it was built from
+    const chain = put && !put.near && !long;
+    if (chain) numbered(`${left}=${put.tex}`, `=${p.tex}`, p.near);
+    else if (put) numbered(`${left}${put.near ? '\\approx ' : '='}${put.tex}`);
     if (long && !echo) {
       const b = document.createElement('button'), d = div('read', ''); b.textContent = 'show the value'; b.onmousedown = e => e.preventDefault(); d.append(b);
       b.onclick = () => { d.className = 'out'; d.innerHTML = `<span>${tex(left + '=' + p.tex)}</span>`; fit(d.firstChild, left + '=' + p.tex); };
     }
-    if (!literal && !long && (!echo || (p.near && !plain))) {
+    if (!chain && !literal && !long && (!echo || (p.near && !plain))) {
       const whole = (p.ty === 'list' ? '' : left + '=') + p.tex, d = div('out', `<span>${tex(whole)}</span>` + (p.near ? `<span class="near">${tex('\\approx ' + p.near)}</span>` : ''));
       if (whole.length > 60) fit(d.firstChild, whole);
     }
@@ -510,7 +523,7 @@ async function evaluate(quiet = false) {
   if (!quiet) say('Working…');
   const got = new Map(), slow = setTimeout(() => { for (const c of cells) if (c.type === 'math' && c.latex.trim() && !got.has(c.id)) view.get(c.id)?.el.classList.add('stale'); }, 150);      // what is on the page is from before the change
   try {
-    const r = await api('/api/eval', {cells: sent, tab, turn: mine});
+    const r = await api('/api/eval', {cells: sent, tab, turn: mine, numbers});
     if (!r.ok) throw Error((await r.json()).error);
     const rd = r.body.getReader(), dec = new TextDecoder();
     let buf = '';
@@ -522,7 +535,7 @@ async function evaluate(quiet = false) {
       for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); if (cellOf(x.id)?.latex?.replace(/\s/g, '') === sent.find(s => s.id === x.id).latex?.replace(/\s/g, '')) paint(x); }
       if (done) break;
     }
-    clearTimeout(slow); renumber(); if (!quiet) say(''); if (touched) changed();
+    clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();
   } catch (e) { clearTimeout(slow); if (mine === turn) say(e instanceof TypeError ? 'The Sycamore server is not running. Your work is still on this page.' : e.message); }
 }
 
@@ -537,7 +550,7 @@ async function write() {
   try {
     const r = await api('/api/save', {name, cells, results, meta, stamp: stampNow}), j = await r.json();
     if (r.status === 409) {
-      name = `${name.slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`; stampNow = ''; $('#name').value = name; stay(); dirty = true;
+      name = `${within(name)}${short(name).slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`; stampNow = ''; showName(); stay(); dirty = true;
       say('The file changed somewhere else, so this version is now saved as a copy.'); return write();
     }
     if (!r.ok) throw Error(j.error);
@@ -546,32 +559,53 @@ async function write() {
   } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); return false; }
 }
 const leave = async () => await save() || confirm(`${$('#status').textContent}\n\nLeave this sheet and lose the unsaved changes?`);
-async function rename(n) {
-  if (!n || n === name) { $('#name').value = name; return; }
-  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_ .,()'-]{0,120}$/u.test(n)) { $('#name').value = name; return say("A name can have letters, numbers, spaces, and . , ( ) ' - only."); }
-  await save();
-  const r = await api('/api/rename', {name, to: n}), j = await r.json();
-  if (!r.ok) { $('#name').value = name; return say(j.error); }
-  name = n; $('#name').value = n; document.title = `${n} - Sycamore`; history.replaceState(null, '', '#' + encodeURIComponent(n)); dirty = touched; await save(); list();
+// A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
+const short = n => n.slice(n.lastIndexOf('/') + 1), within = n => n.slice(0, n.lastIndexOf('/') + 1);
+let where = '';                                     // the folder of such a sheet
+function showName() { $('#name').value = short(name); $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`; }
+// What is wrong with a name for a sheet, or nothing.
+function wrongName(to) {
+  if (!/^[^\s./\\:*?"<>|\p{Cc}][^/\\:*?"<>|\p{Cc}]{0,120}$/u.test(to)) return to.length > 121 ? 'A name can have up to 121 characters.' : 'A name cannot start with a period or contain / \\ : * ? " < > |';
+  return '';
 }
+async function setName(from, to) {
+  if (wrongName(to)) return wrongName(to);
+  try { const r = await api('/api/rename', {name: from, to: within(from) + to}); return r.ok ? '' : (await r.json()).error; } catch { return 'Not renamed: the server is not running.'; }
+}
+async function rename(n) {
+  if (!n || n === short(name)) return showName();
+  if (wrongName(n)) { showName(); return say(wrongName(n)); }
+  await save();
+  const wrong = await setName(name, n);
+  if (wrong) { showName(); return say(wrong); }
+  name = within(name) + n; showName(); stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
+}
+const askName = () => { $('#name').focus(); $('#name').select(); };
 async function list() {
-  const {sheets} = await (await api('/api/sheets')).json(), s = $('#open');
-  s.replaceChildren(new Option('Open…', ''), ...sheets.map(x => new Option(x, x)));
+  let sheets = [];
+  try { const j = await (await api('/api/sheets')).json(); if (j.error) say(j.error); else sheets = j.sheets; } catch {}      // refresh and save say when the server is not running
+  const s = $('#open');
+  s.replaceChildren(new Option('Open…', ''), ...sheets.map(x => new Option(short(x), x)));
   return sheets;
 }
-function load(cs, n, st, m = {}) {
-  touched = false; meta = m; name = n; stampNow = st; $('#name').value = n; document.title = `${n} - Sycamore`; location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
+function load(cs, n, st, m = {}, place = '') {
+  touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
   view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false;
   anchor = last = null; gone.length = 0;
-  setTimeout(() => { if (name !== n || !cells.length) return; evaluate(); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
+  setTimeout(() => {      // the cursor stays in the name of the sheet when that is being typed already
+    if (name !== n || !cells.length) return; evaluate(); if (document.activeElement === $('#name')) return editing(cells[0].id); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
 }
 async function open(n) {
   if (!await leave()) return stay();
   const r = await api('/api/open', {name: n}), j = await r.json();
-  if (r.ok) return load(j.cells, n, j.stamp, j.meta);
+  if (r.ok) {
+    if (j.name === name && j.stamp === stampNow) return stay();                     // it is open already
+    if (j.name !== n && decodeURIComponent(location.hash.slice(1)) === n) history.replaceState(null, '', '#' + encodeURIComponent(j.name));      // it was opened by its path: Back must not lead there
+    return load(j.cells, j.name, j.stamp, j.meta, j.place);
+  }
   if (!name) await library(); else stay();
-  say(/No such file/.test(j.error) ? `There is no sheet called ${n}.` : j.error);
+  say(/No such file/.test(j.error) ? n[0] === '/' ? `There is no sheet at ${n}.` : `There is no sheet called ${n}.` : j.error);
 }
 const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' + encodeURIComponent(name)); };
 
@@ -579,12 +613,12 @@ const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' +
 let items = [], order = JSON.parse(sessionStorage.order ?? '{"by":"opened","down":true}');
 async function library() {
   if (name && !await leave()) return stay();
-  turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0;
+  turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0; renaming = false;
   document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
   await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
 }
 async function refresh() {
-  try { items = (await (await api('/api/sheets')).json()).items; } catch { return say('The Sycamore server is not running.'); }
+  try { const j = await (await api('/api/sheets')).json(); items = j.items ?? []; if (j.error) { $('#library table').hidden = $('#none').hidden = true; return say(j.error); } } catch { return say('The Sycamore server is not running.'); }
   if (!name) rows();
 }
 function when(s) {
@@ -596,18 +630,38 @@ function when(s) {
   if (ago < 7) return `${ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', {weekday: 'long'})}, ${at}`;
   return d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
 }
+let renaming = false;
+function renameRow(n) {
+  const a = [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n); if (!a || renaming) return;
+  const td = a.parentElement, field = Object.assign(document.createElement('input'), {className: 'newname', value: short(n), spellcheck: false, autocomplete: 'off', ariaLabel: `New name for ${short(n)}`}), why = Object.assign(document.createElement('div'), {className: 'why', role: 'alert'});
+  renaming = true; a.replaceWith(field); td.querySelector('button').hidden = true; field.after(why); field.focus(); field.select();
+  let busy = false;                                 // also true once it is over: taking the field away counts as leaving it
+  const end = async (keep, left = false) => {
+    if (busy) return;
+    busy = true;
+    const to = field.value.trim(), wrong = keep && to && to !== short(n) ? await setName(n, to) : '', now = keep && to && !wrong ? within(n) + to : n;
+    if (wrong && !left) { busy = false; why.textContent = wrong; return field.focus(); }
+    renaming = false; await refresh(); say(wrong || (now === n ? '' : `Renamed to ${short(now)}`));
+    if (!left) pickRow(now);
+  };
+  field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end(e.key === 'Enter'); } };
+  field.onblur = () => { if (document.hasFocus()) end(true, true); };      // not when another app comes to the front
+}
+const pickRow = n => [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n)?.focus({preventScroll: true});
 function rows() {
+  if (renaming) return;
   const q = $('#find').value.trim().toLowerCase(), {by, down} = order, names = new Intl.Collator('en', {numeric: true, sensitivity: 'base'}).compare;
   const hits = items.filter(x => q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
-  hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(a.name, b.name) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(a.name, b.name));      // never opened: at the end, the latest first
+  hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(short(a.name), short(b.name)) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(short(a.name), short(b.name)));      // never opened: at the end, the latest first
   const had = document.activeElement?.dataset?.name;
   $('#library tbody').replaceChildren(...hits.map(x => {
     const tr = document.createElement('tr'), about = x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
-    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(x.name)}</a><div class="about">${about}</div></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
-    tr.onclick = e => { if (!e.target.closest('a') && !getSelection().toString()) open(x.name); };
+    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<button class="rename" title="F2">Rename</button><div class="about">${about}</div></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
+    tr.querySelector('button').onclick = () => renameRow(x.name);
+    tr.onclick = e => { if (!e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
     return tr;
   }));
-  if (had) [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === had)?.focus({preventScroll: true});
+  if (had) pickRow(had);
   for (const th of document.querySelectorAll('#library th')) th.ariaSort = th.dataset.by === by ? (down ? 'descending' : 'ascending') : 'none';
   $('#library table').hidden = !hits.length; $('#none').hidden = !!hits.length;
   $('#none').textContent = items.length ? 'No sheet has that in its name or its first words.' : 'There are no sheets yet. New sheet starts one.';
@@ -618,6 +672,7 @@ function libraryKey(e) {
   const go = i => { e.preventDefault(); links[i] ? (links[i].focus(), links[i].closest('tr').scrollIntoView({block: 'nearest'})) : i < 0 && $('#find').focus(); };
   if (e.key === 'ArrowDown' || e.key === 'j' && !finding) go(Math.min(at + 1, links.length - 1));
   else if (e.key === 'ArrowUp' || e.key === 'k' && !finding) go(at - 1);
+  else if (e.key === 'F2' && links[at]) { e.preventDefault(); renameRow(links[at].dataset.name); }
   else if (finding && e.key === 'Enter') links[0]?.click();
   else if (finding && e.key === 'Escape') { $('#find').value = ''; rows(); go(0); }
   else if (!finding && (e.key === 'f' || e.key === '/')) { e.preventDefault(); $('#find').select(); }
@@ -640,14 +695,14 @@ for (const [title, latex, face] of palette) {
 }
 for (const b of document.querySelectorAll('#tools > button')) b.onmousedown = e => e.preventDefault();
 for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => focus(add(b.dataset.add).id);
-$('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal();
+$('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal(); $('#numbers').onclick = toggleNumbers; showNumbers();
 $('#update').onclick = async () => { if (await leave()) { dirty = false; location.reload(); } };
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
-$('#name').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); command(last); } };
+$('#name').onkeydown = e => { if (e.key === 'Escape') showName(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); command(last); } };
 $('#name').onchange = e => rename(e.target.value.trim());
 document.addEventListener('keydown', e => { if (name && e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 't')) { e.preventDefault(); e.stopPropagation(); focus(add(e.key === 'm' ? 'math' : 'text').id); } }, true);
 addEventListener('beforeunload', e => { if (dirty) { save(); e.preventDefault(); } });
 
 const have = await list(), want = decodeURIComponent(location.hash.slice(1));
-window.sheet = {save, library, fresh, evaluate, get name() { return name; }, get cells() { return cells; }, view, focus, command, get mode() { return mode; }, get last() { return last; }};
-have.includes(want) ? open(want) : library();
+window.sheet = {save, open, library, fresh, evaluate, get name() { return name; }, get cells() { return cells; }, view, focus, command, get mode() { return mode; }, get last() { return last; }};
+have.includes(want) || want[0] === '/' ? open(want) : library();

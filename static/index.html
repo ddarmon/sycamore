@@ -8,7 +8,7 @@
 <body data-page="library">
 <header>
   <a id="home" href="#" title="All sheets"><img src="/icon.svg" alt="" width="24" height="24"><span class="in-sheet">Sheets</span><b class="in-library">Sycamore</b></a>
-  <input id="name" aria-label="Sheet name" spellcheck="false">
+  <input id="name" aria-label="Sheet name" title="Click or press F2 to change the name" spellcheck="false" autocomplete="off">
   <select id="open" aria-label="Open a sheet"></select>
   <button id="new">New sheet</button>
   <span id="status" role="status"></span>
@@ -21,6 +21,7 @@
   <button id="bold" title="Command+B: bold for vectors and matrices"><b>B</b></button>
   <button id="ref" title="Command+L: use an earlier result">(n)</button>
   <span id="palette"></span><span class="gap"></span>
+  <button id="numbers" aria-pressed="false" title="In command mode: N. Each line also shows its formula with the numbers in place of the names, before anything is worked out">Numbers plugged in</button>
   <span id="mode"><span class="for-edit"><kbd>Esc</kbd> command mode</span><span class="for-command"><kbd>Return</kbd> edit &nbsp;<kbd>A</kbd> <kbd>B</kbd> add &nbsp;<kbd>D</kbd><kbd>D</kbd> delete</span></span>
 </div>
 <dialog id="keys"><form method="dialog"><button>Close</button></form><h2 tabindex="-1" autofocus>Help</h2>
@@ -57,7 +58,10 @@
 <tr><td><kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>⇧V</kbd></td><td>cut, copy, paste below, paste above. Copying also puts Markdown on the clipboard</td></tr>
 <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>K</kbd> <kbd>J</kbd></td><td>move. With <kbd>⇧</kbd>, select several cells</td></tr>
 <tr><td><kbd>M</kbd> <kbd>Y</kbd></td><td>change to text, to math. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> make a heading</td></tr>
+<tr><td><kbd>N</kbd></td><td>show or hide each formula with the numbers plugged in, before it is worked out. A short sum and a function such as <code>f(3)</code> are written out. Names without a number stay</td></tr>
 <tr><td><kbd>S</kbd> <kbd>H</kbd></td><td>save, show this help</td></tr></table>
+<h3>The name of a sheet</h3><table>
+<tr><td><kbd>F2</kbd></td><td>change it, on the page of the sheet or in the list. <kbd>Return</kbd> keeps the new name, <kbd>Esc</kbd> the old one</td></tr></table>
 <h3>The list of sheets</h3><table>
 <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Return</kbd></td><td>choose and open. The sheet you opened last comes first</td></tr>
 <tr><td><kbd>F</kbd></td><td>find a sheet by its name or its first words</td></tr></table>

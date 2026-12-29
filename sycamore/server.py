@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .codegen import compile_sheet
 from .notebook import from_notebook, readable, to_notebook
+from .substitution import substituted
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
@@ -23,6 +24,7 @@ SHEETS = Path(os.environ.get("SYCAMORE_DIR", ROOT / "sheets"))
 PORT = int(os.environ.get("SYCAMORE_PORT", "7431"))
 LIMIT = float(os.environ.get("SYCAMORE_SECONDS", "20"))
 MEMORY_KB = 2_000_000
+END = ".sycamore"                                   # a Jupyter notebook with an ending of its own, so that a double-click opens it in Sycamore
 TOKEN = secrets.token_urlsafe(24)
 VERSION = hashlib.sha256(b"".join((STATIC / f).read_bytes() for f in ("app.js", "typing.js", "index.html", "style.css"))).hexdigest()[:12]
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
@@ -91,13 +93,14 @@ class Worker:
 WORKER = Worker()
 
 
-def evaluate(cells, emit, tab="", turn=0):
-    """Run a sheet from top to bottom and emit one record per math cell. The page numbers its requests (turn), since they can arrive out of order."""
+def evaluate(cells, emit, tab="", turn=0, numbers=False):
+    """Run a sheet from top to bottom and emit one record per math cell. The page numbers its requests (turn), since they can arrive out of order.
+    With numbers, a line also gets its formula with the numbers put in."""
     math = [c for c in cells if c["type"] == "math"]
     keys, failed = {}, set()
     turn = turn or WORKER.wanted.get(tab, 0) + 1
     WORKER.wanted[tab] = max(turn, WORKER.wanted.get(tab, 0))
-    sheet = compile_sheet(math, lambda i: "eq_" + re.sub(r"\W", "_", i))
+    sheet = compile_sheet(math, lambda i: "eq_" + re.sub(r"\W", "_", i), substituted if numbers else None)
     pretty = readable(math)
     for cell in sheet:
         out = {"id": cell["id"], "num": cell.get("num"), "parts": []}
@@ -118,6 +121,14 @@ def evaluate(cells, emit, tab="", turn=0):
                         got = dict(WORKER.run(key, dict(key=key, code=r["code"], deps=deps, defines=r["defines"], show=show)))
                     notes.append(got.pop("says", ""))
                     res.update({k: v for k, v in got.items() if k != "ok" and v is not None})
+                    if (more := r.get("extra")) and "error" not in got and all(c in keys and c not in failed for c in more["deps"].values()):
+                        deps = {n: keys[c] for n, c in more["deps"].items()}
+                        job = {**more, "deps": deps}
+                        key = hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest()
+                        with WORKER.lock:
+                            if turn != WORKER.wanted[tab]:
+                                return
+                            res["numbers"] = WORKER.run(key, dict(job, key=key, defines=[], show=None)).get("numbers")
             res["note"] = " ".join(filter(None, shared(notes)))
             if "error" in res:
                 failed.add(r["id"])
@@ -125,10 +136,39 @@ def evaluate(cells, emit, tab="", turn=0):
         emit(out)
 
 
-def sheet_path(name):
-    if not re.fullmatch(r"[\w][\w .,()'-]{0,120}", name or ""):
-        raise ValueError("a name can have letters, numbers, spaces, and . , ( ) ' - only.")
-    return SHEETS / f"{name}.ipynb"
+def ready():
+    """The folder for sheets can be a link, as to Dropbox. When that leads nowhere, a new folder would hide that the sheets are gone."""
+    if SHEETS.is_symlink() and not SHEETS.exists():
+        raise ValueError(f"The folder with your sheets is not there: {os.readlink(SHEETS)}")
+    SHEETS.mkdir(exist_ok=True, parents=True)
+
+
+def sheet_path(name, new=False):
+    """name is that of a sheet in the folder or, for one that was opened from somewhere else, its path without the ending.
+    A file that is there already can have a name that Sycamore would not give it."""
+    folder, _, base = name.rpartition("/") if (name := name or "").startswith("/") else (SHEETS, "", name)
+    p = Path(folder or "/") / f"{base}{END}"
+    if not re.fullmatch(r"""[^\s./\\:*?"<>|\x00-\x1f\x7f-\x9f][^/\\:*?"<>|\x00-\x1f\x7f-\x9f]{0,120}""", base) and (new or not base or base[0] == "." or "/" in base or "\0" in base or not p.exists()):
+        raise ValueError("A name cannot start with a period or contain / \\ : * ? \" < > |")
+    return p
+
+
+def name_of(p):
+    """What sheet_path reads. A sheet in the folder goes by its name, also when it was opened by its path."""
+    p = p.resolve(strict=True)
+    if p.suffix.lower() != END:
+        raise ValueError(f"{p.name} is not a Sycamore sheet.")
+    if p.parent.samefile(SHEETS):
+        return next((q.stem for q in SHEETS.glob("*" + END) if q.samefile(p)), p.stem)
+    return str(p)[:-len(END)]
+
+
+def place(p):
+    """Where a sheet is, when that is not the folder for sheets."""
+    if p.parent == SHEETS:
+        return ""
+    d, home = str(p.parent), str(Path.home())
+    return "~" + d[len(home):] if (d + "/").startswith(home + "/") else d
 
 
 class Library:
@@ -140,7 +180,7 @@ class Library:
     def about(self, p):
         """(when it was created, its first words, its first formulas)"""
         st = p.stat()
-        if (hit := self.known.get(p.name)) and hit[0] == (st.st_mtime_ns, st.st_size):
+        if (hit := self.known.get(p)) and hit[0] == (st.st_mtime_ns, st.st_size):
             return hit[1]
         created, words, tex = min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime)), "", []
         try:
@@ -153,7 +193,7 @@ class Library:
             created = datetime.fromisoformat(nb["metadata"]["sycamore"]["created"]).timestamp()
         except (ValueError, KeyError, TypeError, AttributeError):
             pass                                    # made elsewhere, or before December 29, 2026
-        self.known[p.name] = (st.st_mtime_ns, st.st_size), (created, words, tex)
+        self.known[p] = (st.st_mtime_ns, st.st_size), (created, words, tex)
         return created, words, tex
 
     def opened(self):
@@ -170,18 +210,19 @@ class Library:
                 got = self.opened()
                 got[name] = got.pop(was, None) or time.time() if was else time.time()
                 tmp = SHEETS / ".sycamore.tmp"
-                tmp.write_text(json.dumps({"opened": {k: v for k, v in got.items() if (SHEETS / f"{k}.ipynb").exists()}}, indent=1, ensure_ascii=False))
+                tmp.write_text(json.dumps({"opened": {k: v for k, v in got.items() if (SHEETS / f"{k}{END}").exists()}}, indent=1, ensure_ascii=False))
                 os.replace(tmp, SHEETS / ".sycamore.json")
         except OSError:                             # no reason to refuse the sheet
             pass
 
     def items(self):
-        SHEETS.mkdir(exist_ok=True, parents=True)
+        ready()
         opened, out = self.opened(), []
-        for p in SHEETS.glob("*.ipynb"):
+        here = {p.stem: p for p in SHEETS.glob("*" + END) if p.name[0] != "."}
+        for name, p in {**here, **{k: Path(k + END) for k in opened if k[0] == "/"}}.items():      # and those opened from elsewhere
             try:
                 created, words, tex = self.about(p)
-                out.append(dict(name=p.stem, modified=p.stat().st_mtime, created=created, opened=opened.get(p.stem), words=words, tex=tex))
+                out.append(dict(name=name, place=place(p), modified=p.stat().st_mtime, created=created, opened=opened.get(name), words=words, tex=tex))
             except OSError:                         # renamed or deleted a moment ago
                 pass
         return sorted(out, key=lambda x: (-x["modified"], x["name"]))
@@ -255,7 +296,10 @@ class Handler(BaseHTTPRequestHandler):
             self.head(200, TYPES[".html"])
             return self.wfile.write((STATIC / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("%VERSION%", VERSION).encode())
         if path == "/api/sheets":
-            items = LIBRARY.items()
+            try:
+                items = LIBRARY.items()
+            except (ValueError, OSError) as e:
+                return self.send({"error": str(e)}, 500)
             return self.send({"sheets": [x["name"] for x in items], "items": items, "folder": str(SHEETS)})
         f = (STATIC / path.lstrip("/")).resolve()
         if STATIC in f.parents and f.is_file() and f.suffix in TYPES:
@@ -270,14 +314,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             b = self.body()
             if self.path == "/api/open":
-                p = sheet_path(b["name"])
+                name = b["name"]
+                if name[:1] == "/":
+                    name = name_of(sheet_path(name))
+                p = sheet_path(name)
                 nb = json.loads(p.read_text())
-                LIBRARY.touch(b["name"])
-                return self.send({"cells": from_notebook(nb), "meta": nb.get("metadata", {}), "stamp": stamp(p)})
+                LIBRARY.touch(name)
+                return self.send({"name": name, "place": place(p), "cells": from_notebook(nb), "meta": nb.get("metadata", {}), "stamp": stamp(p)})
             if self.path == "/api/rename":
-                p, q = sheet_path(b["name"]), sheet_path(b["to"])
+                p, q = sheet_path(b["name"]), sheet_path(b["to"], new=True)
+                if p.parent != q.parent:
+                    raise ValueError("A new name cannot move a sheet to another folder.")
                 if q.exists() and not (p.exists() and p.samefile(q)):
-                    raise ValueError(f"There is already a sheet called {b['to']}.")
+                    raise ValueError(f"There is already a sheet called {q.stem}.")
                 if p.exists():
                     os.rename(p, q)
                     LIBRARY.touch(b["to"], b["name"])
@@ -287,12 +336,16 @@ class Handler(BaseHTTPRequestHandler):
                 now = stamp(p)
                 if now != b.get("stamp", ""):
                     return self.send({"conflict": True}, 409)
-                SHEETS.mkdir(exist_ok=True, parents=True)
-                tmp = p.with_suffix(".tmp")
-                new = not p.exists()
+                ready()
+                tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
+                if new := not p.exists():
+                    sheet_path(b["name"], new=True)
                 created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
-                tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
-                os.replace(tmp, p)
+                try:
+                    tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
+                    os.replace(tmp, p)
+                finally:
+                    tmp.unlink(missing_ok=True)
                 if new:
                     LIBRARY.touch(b["name"])
                 return self.send({"stamp": stamp(p)})
@@ -303,13 +356,14 @@ class Handler(BaseHTTPRequestHandler):
                         begun.append(True)
                     self.wfile.write(b"".join(json.dumps(r).encode() + b"\n" for r in rs))
                     self.wfile.flush()
-                evaluate(b["cells"], emit, str(b.get("tab", "")), int(b.get("turn", 0)))
+                evaluate(b["cells"], emit, str(b.get("tab", "")), int(b.get("turn", 0)), bool(b.get("numbers")))
                 return begun or emit()
             self.send({"error": "Not found"}, 404)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except (ValueError, KeyError, OSError) as e:
-            self.send({"error": str(e)}, 400)
+            stopped = isinstance(e, PermissionError) and e.errno == 1
+            self.send({"error": "macOS does not let Sycamore use this file or its folder. If the file is not locked, allow it in System Settings, under Privacy & Security, Files & Folders." if stopped else str(e)}, 400)
         except Exception as e:
             traceback.print_exc()
             if not begun:

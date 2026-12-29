@@ -2,17 +2,47 @@
 
 # Sycamore
 
-The name is a nod to Maple, whose worksheets it follows. A worksheet for exact math, for one person, on one Mac. You type math the way you write it (`/` becomes a stacked fraction as you type), press Return, and get the exact result. A line with `=` is a claim, and the sheet says whether it is true.
+> **This is a beta, version 0.1.** It is a few days old, one person uses it, and no person has read its code. **It can call a false line true.** Every round of testing so far has found wrong answers, and the open ones are under [Known problems](#known-problems). Check anything that matters in some other way. How sheets are stored, and what is read as what, can still change.
+
+Sycamore is a worksheet for exact math that runs on your own computer. You type math the way you write it (`/` becomes a stacked fraction as you type), press Return, and get the exact result. A line with `=` is a claim, and the sheet says whether it is true.
+
+![A sheet: r, with its numbers plugged in, is 5; the derivative of f; "Not always true" with a counterexample for (a+b)² = a² + b²; and "True" for the right expansion.](docs/sheet.png)
+
+The name is a nod to Maple, whose worksheets it follows. Sycamore has no connection to Maplesoft. The math is done by [SymPy](https://www.sympy.org) and the typing by [MathLive](https://mathlive.io).
+
+## Install it
+
+There is nothing to download but this repository. You need [uv](https://docs.astral.sh/uv/) and, for the app, Swift (`xcode-select --install`).
+
+```sh
+git clone https://github.com/ddarmon/sycamore.git
+cd sycamore
+uv sync --no-dev --frozen
+app/build.sh              # makes Sycamore.app and puts it in ~/Applications
+.venv/bin/python tests/examples.py sheets     # if you like: example and practice sheets
+```
+
+Keep the folder: the app runs the server from it. macOS asks once whether Sycamore may use the folder if it is in Documents, and again after each new build. Without the app, `./sycamore.sh` starts the server and opens http://127.0.0.1:7431/ in the browser.
+
+It has been tried on one Mac, with Apple silicon and macOS 27, in the app and in Chrome. It has not been tried on Linux, Windows, or an iPad.
 
 ## Use it
 
-Open Sycamore in `~/Applications`. It starts the server if it is not running, shows it in a window of its own, saves when you quit, and stops the server it started. `app/build.sh` builds it and puts it there. Without the app, `./sycamore.sh` starts the server and opens http://127.0.0.1:7431/ in the browser.
+The app starts the server if it is not running, shows it in a window of its own, saves when you quit, and stops the server it started.
 
-The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. The time of creation is stored in the sheet, and when each was last opened is in `sheets/.sycamore.json`.
+The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. Rename in a row (or `F2`) gives a sheet a new name. On the page of a sheet, click its name or press `F2`.
 
-Press `Esc`, then `H`, for the keys. [NOTATION.md](NOTATION.md) says how typing works, what is read, what is assumed, and what is refused. Sheets are ordinary Jupyter notebooks in `sheets/`, and each line keeps the SymPy code it stands for, so nothing is lost without this program.
+**Numbers plugged in**, at the right end of the toolbar (or `Esc`, then `N`), shows each formula once more with the numbers in place of the names, before it is worked out: `M₁ = 0.9·0 + (1 − 0.9)·1 = 1/10`.
 
-`python tests/examples.py sheets` adds the example and practice sheets that are missing. It never overwrites one.
+Press `Esc`, then `H`, for the keys. [NOTATION.md](NOTATION.md) says how typing works, what is read, what is assumed, and what is refused.
+
+## Sheets
+
+Sheets are files with the ending `.sycamore` in the folder `sheets/`, which can also be a link to another folder, such as one that is backed up. A double-click on one opens it in Sycamore.app. A sheet can be anywhere else too, such as next to the notes it belongs to: a double-click opens it where it is, and from then on the list shows it with its folder. When each sheet was last opened is in `sheets/.sycamore.json`.
+
+Inside, a sheet is an ordinary Jupyter notebook in which each line keeps the SymPy code it stands for, so nothing is lost without this program: give a copy the ending `.ipynb`, and Jupyter opens and runs it. A notebook with the ending `.sycamore` opens here.
+
+Sycamore does not run the code that is stored in a sheet. It reads the formulas again and writes the code itself. Jupyter does run it, so do that only with a sheet from someone you trust.
 
 ## How it works
 
@@ -22,11 +52,12 @@ typed math -> LaTeX -> syntax tree -> SymPy code -> result
 ```
 
 - `static/`: the page. `typing.js` decides when a box ends as you type, and `app.js` does the rest. MathLive 0.111.4 is included in `static/vendor`, so nothing is loaded from the network. One function in it is changed, because the published version loses nested brackets; see `static/vendor/CHANGES.md`.
-- `app/`: the Mac app, about 250 lines of Swift around the system's web view. It runs the server from this folder, so only a change in `app/` needs a new build. Its log is `~/Library/Logs/Sycamore.log`.
+- `app/`: the Mac app, about 280 lines of Swift around the system's web view. It runs the server from this folder, so only a change in `app/` needs a new build. `app/build.sh` also tells macOS that files ending in `.sycamore` belong to this app. Its log is `~/Library/Logs/Sycamore.log`.
 - `static/icon.svg` is the icon for browser tabs and `static/icon-large.svg` the one with all veins: a sycamore leaf whose midrib and one side vein form a check mark. GPT-6.3 Astra drew it.
 - `sycamore/latex.py`: reads the LaTeX. It refuses anything it cannot read in exactly one way.
 - `sycamore/codegen.py`: decides what each name stands for on each line, and writes the code.
 - `sycamore/runtime.py`: the mathematics that SymPy lacks or gets wrong: sums over numbers x_i and vectors **x**_i, vectors and matrices with letters as sizes, expected values, and the verdicts. A copy goes into each notebook's first cell.
+- `sycamore/substitution.py`: writes a line again with the numbers plugged in. It works on copies, so it cannot change a result.
 - `sycamore/server.py`: listens on 127.0.0.1 only, and needs the token that it puts in the page.
 - `sycamore/worker.py`: runs the code in a separate process, which is stopped after 20 seconds on one line (`SYCAMORE_SECONDS`).
 
@@ -35,10 +66,11 @@ typed math -> LaTeX -> syntax tree -> SymPy code -> result
 ## Test it
 
 ```sh
-tests/all.sh <folder with playwright-core>   # everything, in about 3 minutes
+tests/all.sh <folder with playwright-core>   # everything, in about 4 minutes
 ENGINE=webkit tests/all.sh <the same folder> # the page again, in the engine that Safari and the app use
 tests/app.sh                                 # the app, with keys sent to a window off the screen
 python tests/check.py                        # about 3,900 lines with known results, including every line that reviews found wrong. Each is run as the page does and as Jupyter does
+python tests/substituted.py                  # lines with their numbers plugged in, each read again as a line of its own: it must say the same
 python tests/quick.py 'x^2+1' '=2'           # try lines without the page
 uv run --with numpy python tests/fuzz/VS.py 1 100   # random claims about sums over vectors: a seed, then how many
 ```
@@ -57,6 +89,9 @@ As of December 29, 2026:
 - After `x_1 := w`, a claim about `x_j` can be called true without saying that it leaves out j = 1.
 - Some conditions that are impossible still give a number, such as `E[θ | X = n + 1]` for a binomial X.
 - Not supported: definitions by cases, softmax of a matrix, `E[X | X > 0]`, gradients by a symmetric matrix, and a normal variable with mean **w**ᵀ**x**_i for vectors **x**_i.
-- Tried in Chrome and in the engine of Safari. Not tried on an iPad.
 
-The code was written by Claude in one night, December 28 to 29, 2026, and tested by programs and by other agents. No person has read it. Each round of review found wrong verdicts, all recorded in `tests/reviews.py`, so expect more, mostly where names are redefined in the middle of a sheet.
+## Who made it
+
+The code was written by Claude in Claude Code on December 28 and 29, 2026, at the request of David Darmon, and tested by programs and by other agents. No person has read it. Each round of review found wrong verdicts, all recorded in `tests/reviews.py`, so expect more, mostly where names are redefined in the middle of a sheet. A line that Sycamore gets wrong is the most useful thing to report.
+
+`static/vendor` holds [MathLive](https://github.com/arnog/mathlive) 0.111.4 with one change (MIT license, `static/vendor/LICENSE.txt`) and the KaTeX fonts (SIL Open Font License 1.1, `static/vendor/fonts/OFL.txt`).

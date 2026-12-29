@@ -59,6 +59,10 @@ class E:
         """The reading after a product sign: a sum needs no brackets there, because whatever follows puts them around the product."""
         return self.tex if self.tp >= MUL and (self.open or self.tex.startswith(("\\int", "\\frac"))) else self.t(p)
 
+    def raised(self):
+        """The reading with an exponent or a ! after it: (x²)³, not x²³."""
+        return self.t(ATOM) if self.tp < ATOM or lone(self.tex) else f"\\left({self.tex}\\right)"
+
     def big(self):
         return f"sp.Integer({self.code})" if self.isint else self.c(ATOM)
 
@@ -67,6 +71,27 @@ class E:
 
 
 WORDY = ("word", r"\max", r"\min")               # η_max is one name, also after η_t := ...
+
+
+def dot(b):
+    """The sign before the factor b in a product with a vector: 𝐱ᵀ𝐲·7, not 𝐱ᵀ𝐲 7."""
+    return "\\cdot " if b.ty == "s" and b.t(POW)[:1].isdigit() else "\\,"
+
+
+def lone(t):
+    """Is t a name, a number, or something with its own brackets?"""
+    t = re.sub(r"_\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}$", "", t)
+    if t.startswith("\\sqrt{"):
+        return closing_brace(t, 5) == len(t) - 1
+    for a, b in ((r"\\left(?![a-z])", r"\\right(?:\\rVert|[)|\]])"), (r"\\begin\{bmatrix\}", r"\\end\{bmatrix\}")):
+        if re.match(a, t):
+            depth = 0
+            for m in re.finditer(f"({a})|{b}", t):
+                depth += 1 if m[1] else -1
+                if not depth:
+                    return m.end() == len(t)
+            return False
+    return bool(re.fullmatch(r"(?:\\(?!frac|binom|ln|log|exp|sin|cos|tan)[a-zA-Z]+|[\w.{},()])+", t)) and not re.search(r"[a-z]\(", t)
 
 
 def closing_brace(t, i):
@@ -1046,7 +1071,7 @@ class Gen:
         for e, o in ((n.a, b), (n.b, a)):
             if o.ty == "m" and self.twin(e):
                 self.say(f"${self.tex(e)}$ is a plain number here, not the vector ${self.tex(e.but(bold=True))}$.")
-        return E(f"ws.mul({a.code}, {b.code})", ATOM, "m", f"{a.left(MUL)}\\,{b.t(POW)}", MUL, open=b.open, mix="mat" if a.ty == b.ty else a.mix or b.mix)
+        return E(f"ws.mul({a.code}, {b.code})", ATOM, "m", f"{a.left(MUL)}{dot(b)}{b.t(POW)}", MUL, open=b.open, mix="mat" if a.ty == b.ty else a.mix or b.mix)
 
     def g_div(self, n):
         a, b = self.gen(n.a), self.gen(n.b)
@@ -1061,8 +1086,7 @@ class Gen:
 
     def g_pow(self, n):
         a, b = self.gen(n.a), self.gen(n.b)
-        tall = n.a.k in ("div", "pow", "call", "deriv", "int", "sum", "juxt", "T", "hpow", "moment", "fact")
-        tex = f"{chr(92) + 'left(' + a.tex + chr(92) + 'right)' if tall else a.t(ATOM)}^{{{b.tex}}}"
+        tex = f"{a.raised()}^{{{b.tex}}}"
         if a.code == "sp.E" and b.ty == "m":
             return E(f"ws.each(sp.exp, {b.code}, 'e^x')", ATOM, "m", f"\\mathrm{{e}}^{{{b.tex}}}", ATOM)
         exp = b.c(ATOM) if b.ty == "s" else f"ws.scalar({b.code}, 'An exponent')"
@@ -1072,20 +1096,20 @@ class Gen:
 
     def g_hpow(self, n):
         a, b = self.gen(n.a), self.gen(n.b)
-        return E(f"ws.hpow({a.code}, {b.whole()})", ATOM, "m", f"{a.t(ATOM)}^{{\\odot {b.tex}}}", ATOM)
+        return E(f"ws.hpow({a.code}, {b.whole()})", ATOM, "m", f"{a.raised()}^{{\\odot {b.tex}}}", ATOM)
 
     def g_T(self, n):
         a = self.gen(n.a)
         if a.ty == "s" and not n.sure:
             return self.g_pow(N("pow", a=n.a, b=N("sym", base="T", acc=None, style=None, bold=False, sub=None, star="")))
-        return E(f"ws.T({a.whole()})", ATOM, a.ty, f"{a.t(ATOM)}^{{\\mathsf{{T}}}}", ATOM)
+        return E(f"ws.T({a.whole()})", ATOM, a.ty, f"{a.raised()}^{{\\mathsf{{T}}}}", ATOM)
 
     def number(self, e, what):
         return e.whole() if e.ty == "s" else f"ws.scalar({e.code}, {what!r})"
 
     def g_fact(self, n):
         a = self.gen(n.a)
-        return E(f"sp.factorial({self.number(a, 'A factorial')})", ATOM, "s", f"{a.t(ATOM)}!", ATOM)
+        return E(f"sp.factorial({self.number(a, 'A factorial')})", ATOM, "s", f"{a.raised()}!", ATOM)
 
     def g_sqrt(self, n):
         a = self.gen(n.a)
@@ -3163,9 +3187,10 @@ def contained(cell, c, env, labels):
             env.defs[k] = Def("broken", ver=env.tick(), cell=c["id"], tex=x, uses={}, free={})
 
 
-def compile_sheet(cells, labels):
+def compile_sheet(cells, labels, extra=None):
     """cells: [{id, latex}]. labels(id) -> Python name for that line's result. Returns one record per cell, each with its parts.
-    A part's code is complete on its own (given its deps); short leaves out names that the code above already made."""
+    A part's code is complete on its own (given its deps); short leaves out names that the code above already made.
+    extra(env, id, labels, source, tokens, part) is kept with a part. It sees what the lines above it have established."""
     env, out, num = Env(), [], 0
     for c in cells:
         cell = dict(id=c["id"], parts=[])
@@ -3205,6 +3230,8 @@ def compile_sheet(cells, labels):
                     for k, x in g.defined():
                         env.defs[k] = Def("broken", ver=env.tick(), cell=pid, tex=x, uses={}, free={})
                 if "error" not in r:
+                    if extra:
+                        r["extra"] = extra(env, pid, labels, c["latex"], toks, r)
                     for k in g.fresh:
                         if k in env.defs and env.defs[k].kind == "broken":
                             del env.defs[k]

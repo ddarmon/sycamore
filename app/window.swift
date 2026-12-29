@@ -11,4 +11,9 @@ extension App {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
+    func front() {
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
 }

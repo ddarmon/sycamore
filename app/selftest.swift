@@ -10,7 +10,12 @@ class Hidden: NSWindow {
     override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r }
 }
 
-class Application: NSApplication {      // menu commands without a target go to the hidden window, as they go to the window in front
+class Application: NSApplication {
+    override func finishLaunching() {      // macOS says at this moment which file was double-clicked. Here that is the first argument
+        if CommandLine.arguments.count > 1 { page.application(self, open: [URL(fileURLWithPath: CommandLine.arguments[1])]) }
+        super.finishLaunching()
+    }
+    // Menu commands without a target go to the hidden window, as they go to the window in front
     override func sendAction(_ a: Selector, to t: Any?, from s: Any?) -> Bool { t == nil ? page.window.firstResponder?.tryToPerform(a, with: s) ?? false : super.sendAction(a, to: t, from: s) }
     override func target(forAction a: Selector, to t: Any?, from s: Any?) -> Any? { t ?? page.window.firstResponder }
 }
@@ -21,7 +26,30 @@ extension App {
         NSApp.setActivationPolicy(.accessory)
         window.orderFrontRegardless()
         window.makeFirstResponder(web)
-        Task { @MainActor in await self.script() }
+        Task { @MainActor in if env["SYCAMORE_FILES"] == nil { await self.script() } else { await self.files() } }
+    }
+    func front() {}
+
+    // Started with a sheet outside the folder, as by a double-click. SYCAMORE_FILES is that folder
+    func files() async {
+        var bad = 0
+        let away = URL(fileURLWithPath: env["SYCAMORE_FILES"]!), inside = URL(fileURLWithPath: env["SYCAMORE_DIR"]!)
+        func ok(_ n: String, _ good: Bool, _ got: String = "") { bad += good ? 0 : 1; print(good ? "ok  " : "FAIL", n, good ? "" : got); fflush(stdout) }
+        func shows(_ n: String) async -> Bool { await until("window.sheet?.name.split('/').pop() === '\(n)' && document.body.dataset.page === 'sheet' && sheet.last != null") }
+        func has(_ u: URL, _ s: String) -> Bool { ((try? String(contentsOf: u, encoding: .utf8)) ?? "").contains(s) }
+        let first = away.appendingPathComponent("50% of β, #1.sycamore"), second = inside.appendingPathComponent("In the folder.sycamore"), third = away.appendingPathComponent("v1.2.sycamore")
+        ok("a double-click starts Sycamore with that sheet", await shows("50% of β, #1"), await get("[window.sheet?.name, document.querySelector('#status').textContent]")); ok("its name is on the window", window.title == "50% of β, #1", window.title)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("11+x")          // not saved yet when the next sheet is opened
+        application(NSApp, open: [second]); ok("another one while it runs", await shows("In the folder"), await get("sheet.name")); ok("the first was saved where it is", has(first, "11+x"))
+        ok("a sheet in the folder goes by its name", await get("sheet.name") == "\"In the folder\"", await get("sheet.name"))
+        application(NSApp, open: [third, first]); ok("the first of several", await shows("v1.2"), await get("sheet.name")); try? await Task.sleep(nanoseconds: 700_000_000)
+        ok("and it says so", window.attachedSheet != nil); window.attachedSheet.map { window.endSheet($0) }; try? await Task.sleep(nanoseconds: 600_000_000)
+        await key("o", 31, .command); ok("the list has all three", await until("document.querySelectorAll('#library tbody a').length === 3 && document.querySelectorAll('.place').length === 2"), await get("[...document.querySelectorAll('#library tbody a')].map(a => a.dataset.name)")); await picture("list-files")
+        application(NSApp, open: [third]); ok("from the list", await shows("v1.2"), await get("sheet.name")); try? await Task.sleep(nanoseconds: 500_000_000)
+        await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("22+x")
+        print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); print("server \(server?.processIdentifier ?? 0)"); fflush(stdout)
+        NSApp.terminate(nil)
     }
 
     func key(_ s: String, _ code: UInt16 = 0, _ f: NSEvent.ModifierFlags = []) async {

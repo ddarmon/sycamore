@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run every check, about 3 minutes: first the ones in a browser, side by side, then the math on all processors but two. Usage: tests/all.sh [folder that has playwright-core in its node_modules]
+# Run every check, about 4 minutes: first the ones in a browser, in two groups, then the math on all processors but two. Usage: tests/all.sh [folder that has playwright-core in its node_modules]
 # With ENGINE=webkit in front, only the browser checks run, in the engine of Safari and of Sycamore.app.
 # Without the folder, the browser checks are skipped. Needs Chrome and node for those, and uvx (it fetches nbconvert the first time) for the Jupyter check.
 # Uses ports 7451 to 7459 and 7469 and temporary folders. It never touches your sheets.
@@ -14,19 +14,21 @@ if [ "$PW" ]; then
 cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY" -m sycamore > "$T/s7.log" 2>&1 & echo \$! > "$T/7.pid"
 X
   run keys node tests/keys.mjs "$PW" ${u}1/ "$T"; run browser node tests/browser.mjs "$PW" ${u}2/ "$T"; run browser2 node tests/browser2.mjs "$PW" ${u}3/ "$T"
-  run files node tests/files.mjs "$PW" ${u}4/ "$T" "$T/s4"; run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
-  run library node tests/library.mjs "$PW" ${u}9/ "$T" "$T/s9"
+  run files node tests/files.mjs "$PW" ${u}4/ "$T" "$T/s4"; run library node tests/library.mjs "$PW" ${u}9/ "$T" "$T/s9"; run numbers node tests/numbers.mjs "$PW" ${u}8/
+  wait $W; W=                                     # a dozen browsers at once are too many
   for k in 1 2 3; do run typing$k node tests/typing.mjs "$PW" ${u}8/ $k/3; done; run verdicts node tests/verdicts.mjs "$PW" ${u}8/
+  run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
   run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
   wait $W; W=                                     # these depend on time, so the math must not compete with them
 fi
 if [ "$ENGINE" != webkit ]; then                 # the math does not depend on the browser
   parts=$(( $(getconf _NPROCESSORS_ONLN) - 2 )); [ $parts -lt 4 ] && parts=4      # two processors stay free for other work
   for k in $(seq 0 $((parts - 1))); do run cases$k "$PY" tests/check.py $k $parts; done
+  wait $W; W=; for k in $(seq 0 $((parts - 1))); do run numbers$k "$PY" tests/substituted.py $k $parts; done
   run contained "$PY" tests/contained.py
   "$PY" tests/examples.py "$T/nb" > /dev/null
-  run jupyter bash -c "cd '$T/nb' && uvx --quiet --from nbconvert --with ipykernel --with sympy==1.14.0 jupyter-nbconvert --to notebook --execute --output-dir out Example*.ipynb"
+  run jupyter bash -c "cd '$T/nb' && for f in *.sycamore; do mv \"\$f\" \"\${f%.sycamore}.ipynb\"; done && uvx --quiet --from nbconvert --with ipykernel --with sympy==1.14.0 jupyter-nbconvert --to notebook --execute --output-dir out Example*.ipynb"
 fi
 wait $W; bad=0
-for x in "$T"/*.rc; do n=$(basename "$x" .rc); c=$(cat "$x"); l=$(grep -v '^ *$' "$T/$n.out" | tail -1 | cut -c1-110); [ "$c" = 0 ] && ! grep -q "FAIL\|DIFFERS\|REFUSED$" "$T/$n.out" && echo "ok    $n: $l" || { bad=1; echo "FAIL  $n"; tail -15 "$T/$n.out"; }; done
+for x in "$T"/*.rc; do n=$(basename "$x" .rc); c=$(cat "$x"); l=$(grep -v '^ *$' "$T/$n.out" | tail -1 | cut -c1-110); [ "$c" = 0 ] && ! grep -q "FAIL\|DIFFERS \|REFUSED$" "$T/$n.out" && echo "ok    $n: $l" || { bad=1; echo "FAIL  $n"; tail -15 "$T/$n.out"; }; done
 exit $bad

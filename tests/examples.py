@@ -143,7 +143,7 @@ SHEETS = {
 }
 out = Path(sys.argv[1]); out.mkdir(exist_ok=True, parents=True)
 for name, lines in SHEETS.items():
-    f = out / f"{name}.ipynb"
+    f = out / f"{name}.sycamore"
     if f.exists():
         continue
     cells = [dict(id=f"ex{i}", type="math", latex=l[1:]) if l.startswith("!") else dict(id=f"ex{i}", type="text", text=l) for i, l in enumerate(lines)]

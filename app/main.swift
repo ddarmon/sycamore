@@ -11,6 +11,7 @@ let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent
 class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     var window: NSWindow!, web: WKWebView!, note: NSTextField!, title: NSKeyValueObservation?
     var server: Process?, started = Date.distantPast, quitting = false
+    var wanted: String?                                   // the path of a sheet to show, without its ending
 
     func applicationDidFinishLaunching(_ n: Notification) {
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1180, height: 860))
@@ -44,6 +45,29 @@ class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelega
         connect()
     }
 
+    // ---- a sheet that was double-clicked or dropped on the icon. When that also starts Sycamore, this comes before applicationDidFinishLaunching
+    func application(_ a: NSApplication, open urls: [URL]) {
+        guard let u = urls.first(where: { $0.isFileURL }) else { return }
+        wanted = u.deletingPathExtension().path
+        guard web != nil else { return }
+        front()
+        if web.url != nil { show() }
+        if urls.count > 1 { ask("Sycamore shows one sheet at a time.\n\nOnly \(u.deletingPathExtension().lastPathComponent) was opened.", ["OK"]) { _ in } }
+    }
+
+    func show() {
+        guard let name = wanted else { return }
+        wanted = nil
+        web.callAsyncJavaScript("while (!window.sheet) await new Promise(r => setTimeout(r, 40)); await sheet.open(name)", arguments: ["name": name], in: nil, in: .page)
+    }
+
+    func load() {                                         // the list, or at once the sheet that was double-clicked
+        var u = URLComponents(url: home, resolvingAgainstBaseURL: false)!
+        u.fragment = wanted
+        wanted = nil
+        web.load(URLRequest(url: u.url!))
+    }
+
     // ---- the server
     enum Answer { case ours, other, none }
 
@@ -60,7 +84,7 @@ class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelega
     func connect() {
         look { [self] answer in
             switch answer {
-            case .ours: web.load(URLRequest(url: home))
+            case .ours: load()
             case .none: start()
             case .other: fail("Another program is using port \(port), so Sycamore cannot start.", "Quit that program, then open Sycamore again.")
             }
@@ -91,7 +115,7 @@ class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelega
         guard server != nil, !quitting else { return }
         if Date().timeIntervalSince(started) > 4 { note.stringValue = "Starting…\n\nIf macOS asks whether Sycamore may use your Documents folder, choose Allow. Your sheets are there." }
         look { [self] answer in
-            if answer == .ours { if web.url == nil { web.load(URLRequest(url: home)) } } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.wait() } }
+            if answer == .ours { if web.url == nil { load() } } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.wait() } }
         }
     }
 

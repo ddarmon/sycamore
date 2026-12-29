@@ -26,7 +26,7 @@ while (Date.now() - t < 40000) {
 }
 await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.keyboard.press('s'); await settle(3500);
 const [name, page, status] = await p.evaluate(() => [document.querySelector('#name').value, sheet.cells.map(c => c.type === 'math' ? c.latex : c.text ?? ''), document.querySelector('#status').textContent]);
-const file = JSON.parse(readFileSync(`${folder}/${name}.ipynb`)).cells.filter(c => !c.metadata?.sycamore?.setup).map(c => c.metadata?.sycamore?.latex ?? (Array.isArray(c.source) ? c.source.join('') : c.source));
+const file = JSON.parse(readFileSync(`${folder}/${name}.sycamore`)).cells.filter(c => !c.metadata?.sycamore?.setup).map(c => c.metadata?.sycamore?.latex ?? (Array.isArray(c.source) ? c.source.join('') : c.source));
 const same = JSON.stringify(page) === JSON.stringify(file);
 await p.reload().catch(() => {}); await settle(2500); const back = await p.evaluate(() => sheet.cells.map(c => c.type === 'math' ? c.latex : c.text ?? ''));
 const again = JSON.stringify(page) === JSON.stringify(back);

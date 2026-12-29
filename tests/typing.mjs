@@ -55,6 +55,7 @@ P(D=1|T=1) => P(D=1\mid T=1)
 (x_i-mu)/sigma => \frac{x_i-\mu}{\sigma}
 (x_i)/2 => \frac{x_i}{2}
 f(x)/2 => \frac{f(x)}{2}
+f(3) => f(3)
 f(x_i)/2 => \frac{f(x_i)}{2}
 sin(x)/x => \frac{\sin(x)}{x}
 a b/c => \frac{ab}{c}

@@ -108,6 +108,16 @@ After `\mathbf{x}_i \in \mathbb{R}^d`, sums from 1 to a letter work for vectors:
 - A result keeps the meaning that its names had, and follows later definitions of names that had none. Where that cannot be done, the line says which definition to repeat. Two examples: `u := x_k` followed by `k := 2`, and a derivative by `w` whose formula later gets another term with `w`.
 - `\frac{\partial L}{\partial z_i}` of a sum is refused once `z_i` has a formula. Take it above that formula, as in `D_i := \frac{\partial L}{\partial z_i}`, and use `D_i` below.
 
+## Numbers plugged in
+
+With this option on, a line is written once more with numbers in place of names, before anything is worked out:
+
+- A name gets its number when it stands for a number, or for a vector or matrix of numbers with at most six rows and columns. Every other name stays a name.
+- A number appears as you typed it (`0.9`, `10^{-8}`). A value that was worked out from decimals is a decimal when it ends within eight places, and a fraction otherwise.
+- A number that is too long to read is rounded. The formula then starts with ≈ in place of =, and the exact result has a line of its own.
+- A sum of up to eight terms and a function of numbers, such as `f(3)`, are written out. A subscripted name that comes from a rule, such as `M_2` on its own, shows that step of the rule.
+- `R(0)` stays as it is when the formula of R does not show where the 0 goes, as in `R(\theta) := E[X^2]` with θ in the distribution of X.
+
 ## Commands
 
 | Command | Does |

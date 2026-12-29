@@ -3,6 +3,7 @@ import json
 import sys
 import sympy as sp
 from . import runtime as ws
+from .substitution import fill
 
 
 def main():
@@ -22,6 +23,8 @@ def main():
                 exec(compile(job["code"], "cell", "exec"), ns)
                 store[job["key"]] = {n: ns[n] for n in job["defines"] if n in ns}
                 res = {"ok": True}
+                if job.get("template"):
+                    res["numbers"] = fill(job["template"], job["names"], job["written"], ns["values_"], ws.tex)
                 if job["show"]:
                     res.update(ws.show(ns[job["show"]]))
                 res["says"] = " ".join([*ws.NOTES, *filter(None, [res.get("says")])])
