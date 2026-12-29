@@ -53,7 +53,7 @@ typed math -> LaTeX -> syntax tree -> SymPy code -> result
 
 - `static/`: the page. `typing.js` decides when a box ends as you type, and `app.js` does the rest. MathLive 0.111.4 is included in `static/vendor`, so nothing is loaded from the network. One function in it is changed, because the published version loses nested brackets; see `static/vendor/CHANGES.md`.
 - `app/`: the Mac app, about 280 lines of Swift around the system's web view. It runs the server from this folder, so only a change in `app/` needs a new build. `app/build.sh` also tells macOS that files ending in `.sycamore` belong to this app. Its log is `~/Library/Logs/Sycamore.log`.
-- `static/icon.svg` is the icon for browser tabs and `static/icon-large.svg` the one with all veins: a sycamore leaf whose midrib and one side vein form a check mark. GPT-6.3 Astra drew it.
+- `static/icon.svg` is the icon for browser tabs and `static/icon-large.svg` the one at the top of this page, now the same drawing: the mottled trunk of a sycamore, on which a green patch of bark is a check mark. Claude drew it.
 - `sycamore/latex.py`: reads the LaTeX. It refuses anything it cannot read in exactly one way.
 - `sycamore/codegen.py`: decides what each name stands for on each line, and writes the code.
 - `sycamore/runtime.py`: the mathematics that SymPy lacks or gets wrong: sums over numbers x_i and vectors **x**_i, vectors and matrices with letters as sizes, expected values, and the verdicts. A copy goes into each notebook's first cell.
