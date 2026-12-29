@@ -34,6 +34,9 @@ def later(name, cells, turn): got[name] = ask('/api/eval', cells=cells, tab='t',
 a = threading.Thread(target=later, args=('new', new, 2)); b = threading.Thread(target=later, args=('old', new[::-1], 1)); a.start(); time.sleep(.05); b.start(); a.join(); b.join()
 ok('the newest request is answered in full', len(got['new']) == 12, (len(got['new']), len(got['old'])))
 ok('an older one that arrives late is dropped', len(got['old']) == 0, len(got['old']))
+# on a slow or busy computer SymPy needs longer to start than a line may take
+V.WORKER.stop(); limit, V.LIMIT = V.LIMIT, .15; st, body = ask('/api/eval', cells=[dict(id='s', type='math', latex='20+22')]); V.LIMIT = limit
+ok('the time SymPy needs to start does not count', '"tex": "42"' in body, body)
 undo = [plant(m, 'compile_sheet', lambda *a: True) for m in (B, V)]
 st, body = ask('/api/eval', cells=CELLS); ok('a mistake in the whole reader is reported', st == 500 and 'mistake in Sycamore' in body, (st, body))
 st, body = ask('/api/save', name='s', cells=CELLS, results={}, meta={}, stamp=''); ok('the sheet is saved all the same', st == 200, (st, body))

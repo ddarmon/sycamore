@@ -540,15 +540,15 @@ async function evaluate(quiet = false) {
     clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();
   } catch (e) { clearTimeout(slow); if (mine !== turn) return; say(e instanceof TypeError ? 'The Sycamore server is not running. Your work is still on this page.' : e.message); if (e instanceof TypeError) again(); }
 }
-let waiting = 0;
+let waiting = false;
 // The server does not answer: look for it every second. When it is back, go on.
-function again() {
-  waiting ||= setInterval(async () => {
-    try { await fetch('/'); } catch { return; }
-    clearInterval(waiting); waiting = 0;
-    if (!name) return refresh();
-    evaluate(); if (dirty) save();
-  }, 1000);
+async function again() {
+  if (waiting) return;
+  waiting = true;
+  do await new Promise(r => setTimeout(r, 1000)); while (!await fetch('/').then(() => true, () => false));      // one question at a time: on a slow computer an answer can take longer than a second
+  waiting = false;
+  if (!name) return refresh();
+  evaluate(); if (dirty) save();
 }
 
 function changed() { dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }

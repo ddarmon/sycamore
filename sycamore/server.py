@@ -23,6 +23,7 @@ STATIC = ROOT / "static"
 SHEETS = Path(os.environ.get("SYCAMORE_DIR", ROOT / "sheets"))
 PORT = int(os.environ.get("SYCAMORE_PORT", "7431"))
 LIMIT = float(os.environ.get("SYCAMORE_SECONDS", "20"))
+START = 120                                         # seconds for SymPy to start, on a slow or busy computer
 MEMORY_KB = 2_000_000
 END = ".sycamore"                                   # a Jupyter notebook with an ending of its own, so that a double-click opens it in Sycamore
 TOKEN = secrets.token_urlsafe(24)
@@ -49,24 +50,31 @@ class Worker:
     def ask(self, job):
         if self.proc is None or self.proc.poll() is not None:
             self.start()
+            got = self.line(START, "SymPy did not start in time. Evaluate again.")      # it says that it is ready. That is not part of the time for a line
+            if isinstance(got, dict):
+                return {**got, "retry": True}
         try:
             self.proc.stdin.write(json.dumps(job) + "\n")
             self.proc.stdin.flush()
         except OSError:
             self.stop()
-            return {"error": "The SymPy process stopped. Evaluate again."}
-        end, looked = time.time() + LIMIT, time.time()
+            return {"error": "The SymPy process stopped. Evaluate again.", "retry": True}
+        got = self.line(LIMIT, f"Stopped after {LIMIT:g} seconds.")
+        return got if isinstance(got, dict) else json.loads(got)
+
+    def line(self, seconds, late):
+        """The next line that the process writes, or a dictionary that says why there is none. Then the process is stopped."""
+        end, looked = time.time() + seconds, time.time()
         while True:
             if select.select([self.proc.stdout], [], [], 0.25)[0]:
-                line = self.proc.stdout.readline()
-                if line:
-                    return json.loads(line)
+                if got := self.proc.stdout.readline():
+                    return got
                 self.stop()
                 return {"error": "The SymPy process stopped while working on this line."}
             now = time.time()
             if now > end:
                 self.stop()
-                return {"error": f"Stopped after {LIMIT:g} seconds.", "retry": True}
+                return {"error": late, "retry": True}
             if now - looked > 1:
                 looked = now
                 rss = subprocess.run(["ps", "-o", "rss=", "-p", str(self.proc.pid)], capture_output=True, text=True).stdout.strip()

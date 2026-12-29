@@ -9,6 +9,8 @@ from .substitution import fill
 def main():
     store, out = {}, sys.stdout
     sys.stdout = sys.stderr
+    out.write("ready\n")
+    out.flush()
     for line in sys.stdin:
         job = json.loads(line)
         ns = {"sp": sp, "ws": ws}

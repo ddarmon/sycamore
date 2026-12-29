@@ -61,7 +61,9 @@ jobs:
         with: {persist-credentials: false}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --no-dev --frozen
-      - run: tests/app.sh
+      - name: Wait until the new machine has settled, at most 4 minutes
+        run: for i in $(seq 24); do uptime; [ "$(sysctl -n vm.loadavg | awk '{print ($2 < 6)}')" = 1 ] && break; sleep 10; done
+      - run: PATIENCE=3 tests/app.sh
       - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm install --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT" && npx playwright-core install webkit
         if: always()
       - run: ENGINE=webkit JOBS=2 PATIENCE=4 tests/all.sh "$RUNNER_TEMP/pw"

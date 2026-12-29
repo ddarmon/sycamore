@@ -3,6 +3,7 @@ import Cocoa
 import WebKit
 
 var page: App { NSApp.delegate as! App }
+let patience = Double(env["PATIENCE"] ?? "") ?? 1      // PATIENCE=3 waits three times as long for a slow computer
 
 class Hidden: NSWindow {
     override var isKeyWindow: Bool { true }
@@ -43,8 +44,8 @@ extension App {
         await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("11+x"); _ = await until("sheet.cells.some(c => sheet.view.get(c.id).field?.value === '11+x')")          // not saved yet when the next sheet is opened
         application(NSApp, open: [second]); ok("another one while it runs", await shows("In the folder"), await get("sheet.name")); ok("the first was saved where it is", has(first, "11+x"), (try? String(contentsOf: first, encoding: .utf8)) ?? "no file")
         ok("a sheet in the folder goes by its name", await get("sheet.name") == "\"In the folder\"", await get("sheet.name"))
-        application(NSApp, open: [third, first]); ok("the first of several", await shows("v1.2"), await get("sheet.name")); try? await Task.sleep(nanoseconds: 700_000_000)
-        ok("and it says so", window.attachedSheet != nil); window.attachedSheet.map { window.endSheet($0) }; try? await Task.sleep(nanoseconds: 600_000_000)
+        application(NSApp, open: [third, first]); ok("the first of several", await shows("v1.2"), await get("sheet.name"))
+        ok("and it says so", await asks()); window.attachedSheet.map { window.endSheet($0) }; try? await Task.sleep(nanoseconds: 600_000_000)
         await key("o", 31, .command); ok("the list has all three", await until("document.querySelectorAll('#library tbody a').length === 3 && document.querySelectorAll('.place').length === 2"), await get("[...document.querySelectorAll('#library tbody a')].map(a => a.dataset.name)")); await picture("list-files")
         application(NSApp, open: [third]); ok("from the list", await shows("v1.2"), await get("sheet.name")); try? await Task.sleep(nanoseconds: 500_000_000)
         await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("22+x")
@@ -65,8 +66,13 @@ extension App {
     }
     func get(_ s: String) async -> String { ((try? await web.callAsyncJavaScript("return JSON.stringify(await (\(s)))", arguments: [:], in: nil, contentWorld: .page)) as? String) ?? "nil" }
     func until(_ s: String, _ seconds: Double = 12) async -> Bool {
-        let end = Date().addingTimeInterval(seconds)
+        let end = Date().addingTimeInterval(seconds * patience)
         while Date() < end { if await get(s) == "true" { return true }; try? await Task.sleep(nanoseconds: 60_000_000) }
+        return false
+    }
+    func asks() async -> Bool {      // whether a question appears
+        let end = Date().addingTimeInterval(8 * patience)
+        while Date() < end { if window.attachedSheet != nil { return true }; try? await Task.sleep(nanoseconds: 60_000_000) }
         return false
     }
     func picture(_ name: String) async {
@@ -101,11 +107,11 @@ extension App {
         await type("b"); await key("\r", 36); await type("(a+b)^2=a^2+b^2"); await key("\r", 36, .control)
         ok("a claim gets its verdict", await until("[...document.querySelectorAll('.check')].some(x => x.textContent.includes('Not always true'))"), await get("[...document.querySelectorAll('.check')].map(x => x.textContent)"))
         await picture("sheet")
-        await type("b"); await key("\r", 36); await key("l", 37, .command); try? await Task.sleep(nanoseconds: 600_000_000)
+        await type("b"); await key("\r", 36); await key("l", 37, .command); _ = await asks()
         func inside(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(inside) }
         let asks = window.attachedSheet.map { inside($0.contentView!) } ?? []; ok("Command L asks for a number", !asks.isEmpty)
         (asks.first { ($0 as? NSTextField)?.isEditable == true } as? NSTextField)?.stringValue = "1"; (asks.first { ($0 as? NSButton)?.title == "OK" } as? NSButton)?.performClick(nil); try? await Task.sleep(nanoseconds: 600_000_000)
-        ok("and inserts that result", await get("sheet.cells.some(c => sheet.view.get(c.id).field.value.includes('htmlData{ref='))") == "true", await get("sheet.cells.map(c => c.latex)")); await key("\u{1b}", 53)
+        ok("and inserts that result", await until("sheet.cells.some(c => sheet.view.get(c.id).field?.value.includes('htmlData{ref='))"), await get("sheet.cells.map(c => c.latex)")); await key("\u{1b}", 53)
         let z = web.pageZoom; larger(); ok("Larger", web.pageZoom > z); actual()
         await key("o", 31, .command); ok("Command O goes back to the list", await until("document.body.dataset.page === 'library' && document.querySelector('#library tbody a')?.dataset.name === 'Sheet 1'"), await get("document.body.dataset.page"))
         await key("\r", 36); ok("Return opens the last sheet", await until("sheet.name === 'Sheet 1' && sheet.cells.length > 3"), await get("[sheet.name, sheet.cells.length]")); ok("its name is on the window", window.title == "Sheet 1", window.title)
