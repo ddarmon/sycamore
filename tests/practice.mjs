@@ -37,4 +37,5 @@ await k('p'); await newSheet(); is('another sheet is not affected', await p.getA
 await p.click('#practice'); await type('2^3'); await k('Enter'); await type('=9'); await k('Enter'); await type('=8'); await k('Enter'); await k('Escape'); await calm();
 is('where the mistake is may be said', (await said()).slice(1, 3), ['Not always true | show why', 'Not always trueThe mistake is in line (2). This line does equal the left side of line (2). | show why']);
 await p.click('#practice'); await newSheet(); await type('int_0^1 x((x+1)) dx'); await k('Escape'); await calm(); is('doubled brackets are not worth a remark', (await said())[0].includes('Read as'), false);
+await newSheet(); for (const t of ['⌘w in RR^d', 'nabla_⌘w (⌘w^T⌘w)']) { for (const c of t) { c === '⌘' ? await p.keyboard.press(cmd + '+b') : await p.keyboard.type(c); await p.waitForTimeout(25); } await k('Enter'); } await calm(); is('nor are they around bold letters', [(await said())[1].includes('Read as'), /2w/.test((await said())[1])], [false, true]);
 is('no page errors', errs, []); await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS'); process.exit(+!!bad);
