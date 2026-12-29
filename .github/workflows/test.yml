@@ -2,6 +2,7 @@ name: Tests
 on:
   push:
     branches: [main, ci]
+    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**", LICENSE]
   pull_request:
   workflow_dispatch:
 permissions:

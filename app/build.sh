@@ -11,7 +11,7 @@ cp "$here/app/icon.icns" "$A/Contents/Resources/"
 # Sheets open in Sycamore, except in the app that tests/app.sh builds: that one must not take them over
 types=$(cat <<'X'
 <key>UTExportedTypeDeclarations</key><array><dict>
-<key>UTTypeIdentifier</key><string>com.daviddarmon.sycamore.sheet</string>
+<key>UTTypeIdentifier</key><string>com.daviddarmon.sycamore-sheet</string>
 <key>UTTypeDescription</key><string>Sycamore sheet</string>
 <key>UTTypeConformsTo</key><array><string>public.json</string></array>
 <key>UTTypeIcons</key><dict><key>UTTypeIconBadgeName</key><string>icon</string><key>UTTypeIconText</key><string>Sycamore</string></dict>
@@ -21,7 +21,7 @@ types=$(cat <<'X'
 <key>CFBundleTypeName</key><string>Sycamore sheet</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Owner</string>
-<key>LSItemContentTypes</key><array><string>com.daviddarmon.sycamore.sheet</string></array>
+<key>LSItemContentTypes</key><array><string>com.daviddarmon.sycamore-sheet</string></array>
 </dict></array>
 X
 )

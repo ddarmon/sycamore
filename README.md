@@ -24,7 +24,7 @@ app/build.sh              # makes Sycamore.app and puts it in ~/Applications
 
 Keep the folder: the app runs the server from it. macOS asks once whether Sycamore may use the folder if it is in Documents, and again after each new build. Without the app, `./sycamore.sh` starts the server and opens http://127.0.0.1:7431/ in the browser.
 
-It has been tried on one Mac, with Apple silicon and macOS 27, in the app and in Chrome. It has not been tried on Linux, Windows, or an iPad.
+It has been tried on two Macs, both with Apple silicon and macOS 27. The tests also pass on Linux in Chrome, where `./sycamore.sh` starts it, but nobody has used it there by hand. Where Help says Command, press Control. It has not been tried on Windows or an iPad.
 
 ## Use it
 
@@ -74,6 +74,8 @@ python tests/substituted.py                  # lines with their numbers plugged 
 python tests/quick.py 'x^2+1' '=2'           # try lines without the page
 uv run --with numpy python tests/fuzz/VS.py 1 100   # random claims about sums over vectors: a seed, then how many
 ```
+
+GitHub runs all of these after a push, except the random testers: the math and the page on Linux, the app and the page on a Mac.
 
 `tests/all.sh` uses its own ports and temporary folders, never your sheets. For the folder, run `npm install playwright-core` in an empty one, and there `npx playwright-core install webkit` for the second line. Without it, the checks that type into the real page in Chrome are skipped.
 
