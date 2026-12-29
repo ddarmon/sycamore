@@ -502,7 +502,7 @@ for (const [keys, want] of lines) {
   const got = await p.evaluate(() => { const c = sheet.cells.filter(c => c.type === 'math').at(-2); return c && sheet.view.get(c.id).field.value; });
   if (want === '*' ? /placeholder/.test(got) : plain(got) !== plain(want)) { bad++; console.log(`FAIL ${keys}\n     got  ${got}\n     want ${want}`); } else if (want === '*') console.log(`note ${keys}  gives  ${got}`);
 }
-const inHelp = await p.evaluate(() => [...document.querySelectorAll('#keys code')].map(c => c.textContent.replace(/⌘B/g, '⌘'))), known = new Set(all.map(l => l[0]));
+const inHelp = await p.evaluate(() => [...document.querySelectorAll('#keys table:not(.markdown) code')].map(c => c.textContent.replace(/⌘B/g, '⌘'))), known = new Set(all.map(l => l[0]));
 if (!only || part?.[1] === '1') for (const h of inHelp) if (!known.has(h)) { bad++; console.log(`FAIL Help shows ${h}, which is not one of these lines`); }
 if (errs.length) { bad++; console.log('page errors:', errs); }
 await b.close(); console.log(bad ? `${bad} of ${lines.length} FAILED` : `ALL ${lines.length} PASS`);

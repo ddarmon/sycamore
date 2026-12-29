@@ -13,9 +13,10 @@ EXTREME = "Minimizing over a variable is not supported. Set the derivative to 0 
 
 
 class Tok:
-    __slots__ = ("v", "pos", "end", "bold", "side", "arg")
+    __slots__ = ("v", "pos", "end", "bold", "side", "arg", "after")
     def __init__(self, v, pos, end, bold=False, side=None, arg=None):
         self.v, self.pos, self.end, self.bold, self.side, self.arg = v, pos, end, bold, side, arg
+        self.after = None                           # for the T of a^T, what it follows
     def __repr__(self):
         return self.v
 
@@ -493,10 +494,12 @@ class Parser:
                 raise MathError("A subscript belongs directly after a name.")
             else:
                 toks = self.argtoks()
+                if toks and toks[-1].v in (r"\top", "T"):
+                    toks[-1].after = e
                 if len(toks) == 2 and toks[0].v == "-" and toks[1].v in (r"\top", "T"):
-                    e = N("T", a=N("pow", a=e, b=N("neg", a=N("num", v="1"))), sure=True)
+                    e = N("T", a=N("pow", a=e, b=N("neg", a=N("num", v="1"))), sure=True, at=toks[1])
                 elif len(toks) == 1 and toks[0].v in (r"\top", "T"):
-                    e = N("T", a=e, sure=toks[0].v == r"\top")
+                    e = N("T", a=e, sure=toks[0].v == r"\top", at=toks[0])
                 elif not toks:
                     raise MathError("The exponent is empty.")
                 elif toks[0].v == r"\odot":

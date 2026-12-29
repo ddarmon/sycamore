@@ -1,5 +1,5 @@
 import {MathfieldElement, convertLatexToMarkup} from '/vendor/mathlive.min.mjs';
-import {here, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex} from '/typing.js';
+import {here, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex, plainScripts, unbold} from '/typing.js';
 MathfieldElement.fontsDirectory = '/vendor/fonts';
 MathfieldElement.soundsDirectory = null;
 MathfieldElement.plonkSound = null;
@@ -48,7 +48,7 @@ Object.assign(words, {'*': '\\cdot', '<=': '\\leq', '>=': '\\geq', '!=': '\\neq'
   sum: '\\sum_{#?}^{#?}', prod: '\\prod_{#?}^{#?}', int: '\\int_{#?}^{#?}', integral: '\\int', lim: '\\lim_{#?}', nabla: '\\nabla_{#?}', grad: '\\nabla_{#?}',
   ell: '\\ell', propto: '\\propto', mapsto: '\\mapsto', choose: '\\operatorname{choose}', eps: '\\epsilon', oslash: '\\oslash', odot: '\\odot', times: '\\times', SS: {after: 'relop', value: '\\mathbb{S}'}, sim: '\\sim', iid: '\\overset{\\mathrm{iid}}{\\sim}', ind: '\\overset{\\mathrm{ind}}{\\sim}', perp: '\\perp', cap: '\\cap', cup: '\\cup', partial: '\\partial', ddx: '\\frac{d}{dx}', dx: '\\,dx', dy: '\\,dy', dt: '\\,dt', dz: '\\,dz', times: '\\times'});
 
-const palette = [['a/b', '\\frac{#@}{#?}', '\\tfrac{a}{b}'], ['√', '\\sqrt{#?}', '\\sqrt{x}'], ['hat', '\\hat{#?}', '\\hat{x}'], ['transpose', '#@^{\\mathsf{T}}', '\\mathbf{a}^{\\mathsf{T}}'],
+const palette = [['a/b', '\\frac{#@}{#?}', '\\tfrac{a}{b}'], ['√', '\\sqrt{#?}', '\\sqrt{x}'], ['hat', '\\hat{#?}', '\\hat{x}'], ['transpose', '#@^{\\top}', '\\mathbf{a}^{\\top}'],
   ['integral', '\\int_{#?}^{#?}#?\\,dx', '\\int'], ['sum', '\\sum_{k=1}^{n}#?', '\\sum'], ['derivative', '\\frac{d}{dx}\\left(#?\\right)', '\\tfrac{d}{dx}'],
   ['gradient', '\\nabla_{\\mathbf{w}}\\left(#?\\right)', '\\nabla'], ['norm', '\\left\\lVert #?\\right\\rVert', '\\lVert x\\rVert'], ['entry-by-entry product', '\\odot', '\\odot'], ['real numbers', '\\in\\mathbb{R}', '\\in\\mathbb{R}'],
   ['2-vector', '\\begin{bmatrix}#?\\\\#?\\end{bmatrix}', '\\left[{:}\\right]'], ['2 by 2 matrix', '\\begin{bmatrix}#?&#?\\\\#?&#?\\end{bmatrix}', '\\left[::\\right]']];
@@ -60,12 +60,18 @@ const say = s => { $('#status').textContent = s; };
 const longNames = () => Object.fromEntries(cells.flatMap(c => [...(c.latex ?? '').matchAll(/\\mathrm\{([a-zA-Z]{2,})\}\s*(?:\\left\([^:=]*?\\right\))?\s*:=/g)]).map(m => [m[1], `\\mathrm{${m[1]}}`]));      // KL is typed as KL once it is defined
 const cellOf = id => cells.find(c => c.id === id);
 
+// A transpose in text looks as it does in math. Nothing in a text says what a letter is, so this goes by bold: X^T and (A+B)^T, but not f(x)^T, (x^T y)^T, or the T of a sum.
+const T = String.raw`\s*\^\s*(?:\{\s*(-?)\s*(?:T|\\(?:mathsf|mathrm|mathbf)\s*\{?\s*T\s*\}?|\\intercal|\\top)\s*\}|T|\\(?:mathsf|mathrm|mathbf)\s*\{\s*T\s*\}|\\(?:intercal|top)(?![a-zA-Z]))`;
+const boldT = RegExp(String.raw`((?<!_\s*\{?\s*)\\(?:mathbf|boldsymbol|bm)\s*\{[^{}]*\}\}?(?:_(?:\{[^{}]*\}|\w))?)` + T, 'g'), bracketT = RegExp(String.raw`((?<![a-zA-Z}\])]\s*)(?:\\left\s*)?\(((?:[^()]|\([^()]*\))*)\))` + T, 'g');
+const upright = s => s.replace(boldT, (m, base, minus) => `${base}^{${minus ?? ''}\\top}`).replace(bracketT, (m, base, inside, minus) => /\\(mathbf|boldsymbol|bm)\b/.test(inside) && !/\\top|\\cdot|\\[lr]?Vert/.test(inside) ? `${base}^{${minus ?? ''}\\top}` : m);
+// Formulas in text, \[ \] and $$ $$, \( \) and $ $, and code, in which none of these count. \\[2pt] is a line break inside a formula.
+const MATH = /(?<!\\)\\\[([^]+?)\\\]|\$\$([^$]+)\$\$|(?<!\\)\\\(([^]+?)\\\)|\$([^$\n]+)\$|`([^`]+)`/g;
 function prose(src) {
   const inline = s => {
     const keep = [];
-    s = s.replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$|`([^`]+)`/g, (m, d, i, c) => { keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(d ?? i, d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
+    s = s.replace(MATH, (m, d1, d2, i1, i2, c) => { const d = d1 ?? d2; keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(upright(d ?? i1 ?? i2), d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
     s = esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    return s.replace(/\u0001(\d+)\u0001/g, (m, k) => keep[k]);
+    return s.replace(/\u0001(\d+)\u0001([.,;:!?)\]]*)/g, (m, k, end) => end ? `<span class="whole">${keep[k]}${end}</span>` : keep[k]);      // a period stays on the line of its formula
   };
   src = src.replace(/^(?![-*] |\d+\. )(.*\S.*)\n(?=[-*] |\d+\. )/gm, '$1\n\n').replace(/^(#{1,3} .*)\n(?=\S)/gm, '$1\n\n');      // a list or a paragraph right below a line
   return src.trim().split(/\n\s*\n/).filter(Boolean).map(b => {
@@ -75,6 +81,16 @@ function prose(src) {
     if (/^\d+\. /.test(b)) return `<ol start="${parseInt(b)}">` + b.split(/\n(?=\d+\. )/).map(x => `<li>${inline(x.replace(/^\d+\. /, ''))}</li>`).join('') + '</ol>';
     return `<p>${inline(b)}</p>`;
   }).join('');
+}
+// While text is typed: a formula that has no end yet is shown as far as it goes.
+function draft(src) {
+  const rest = src.replace(MATH, m => ' '.repeat(m.length)), start = rest.match(/\$\$|(?<!\\)\\[[(]|\$(?=[\\a-zA-Z({])/);
+  if (!start) return prose(src);
+  const at = start.index, mark = /^(\$\$|\\\[)$/.test(start[0]) ? '$$' : '$', end = mark === '$' && src.indexOf('\n', at) >= 0 ? src.indexOf('\n', at) : src.length;
+  let body = src.slice(at + start[0].length, end).trim().replace(/\$+$/, '').replace(/\\[a-zA-Z]*$/, m => words[m.slice(1)] || /^\\(mathbf|boldsymbol|frac|sqrt|hat|bar)$/.test(m) ? m : '');      // a \\command that is half typed
+  const open = body.replace(/\\[{}]/g, '').split('').reduce((n, c) => c === '{' ? n + 1 : c === '}' ? Math.max(0, n - 1) : n, 0);
+  body = body.replace(/\n\s*\n/g, '\n') + '}'.repeat(open);
+  return prose(src.slice(0, at) + (body.trim() ? mark + body + mark : '') + src.slice(end));
 }
 const message = s => esc(s).replace(/\$([^$]+)\$/g, (m, t) => tex(t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'), true));
 
@@ -89,6 +105,7 @@ function build(c) {
   el.append(grip(c));
   if (c.type === 'math') {
     const f = v.field = new MathfieldElement();
+    plainScripts(f);
     el.append(f);
     Object.assign(f, {smartSuperscript: false, smartFence: true, smartMode: false, removeExtraneousParentheses: false, onInsertStyle: () => ({}), mathVirtualKeyboardPolicy: 'manual', popoverPolicy: 'off'});
     f.setAttribute('aria-label', 'Math');
@@ -101,7 +118,7 @@ function build(c) {
       f.menuItems = [];
       f.keybindings = f.keybindings.filter(k => !['ctrl+m', 'ctrl+t', 'cmd+b', 'cmd+l'].includes(k.key) && !(k.key === '[Escape]' && k.ifMode === 'math'));
       const was = c.latex, kept = now.find(s => s.id === c.id);
-      f.setValue(was, {silenceNotifications: true});
+      f.setValue(unbold(was), {silenceNotifications: true});
       c.latex = f.value;
       if (kept?.latex === was) kept.latex = c.latex;      // MathLive's spelling of the same formula is not a change to undo
       v.ready = true;
@@ -182,13 +199,17 @@ function build(c) {
     if (c.type === 'raw') return el;
     area.value = c.text; area.hidden = true; area.rows = 1; area.setAttribute('aria-label', 'Text');
     el.append(area);
-    const fit = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; };
-    v.edit = () => { show.hidden = true; area.hidden = false; fit(); area.focus(); };
+    const preview = () => {                           // below the box, from the start
+      try { show.innerHTML = draft(area.value); } catch { return; }
+      const r = el.getBoundingClientRect(); if (r.bottom > innerHeight && r.height < innerHeight * .7) el.scrollIntoView({block: 'nearest'});
+    };
+    const fit = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; preview(); };
+    v.edit = () => { el.classList.add('writing'); area.hidden = false; fit(); area.focus(); };
     show.ondblclick = v.edit;
     v.fit = fit;
     area.oninput = e => { c.text = area.value; fit(); changed({fresh: !/^\S+$/.test(e.data ?? '')}); };
     area.onfocus = () => editing(c.id);
-    area.onblur = () => { show.innerHTML = prose(c.text); show.hidden = false; area.hidden = true; };
+    area.onblur = () => { show.innerHTML = prose(c.text); show.hidden = false; area.hidden = true; el.classList.remove('writing'); };
     area.onkeydown = e => {
       place(c.id, area.selectionStart);
       if (runKeys(e, c.id)) return;
@@ -315,9 +336,9 @@ function convert(c, type) {
   let body;
   if (type === 'text') body = {text: c.latex.trim() ? `$${strip(c.latex)}$` : ''};
   else {
-    const m = c.text.trim().match(/^\$\$?([^$]+)\$?\$$/);
+    const m = c.text.trim().match(/^(?:\$\$?([^$]+)\$?\$|\\\[((?:(?!\\\])[^])+)\\\]|\\\(((?:(?!\\\))[^])+)\\\))$/);
     if (!m && c.text.trim()) { say('This text is not a single formula, so it stays text.'); return c; }
-    body = {latex: m ? m[1] : ''};
+    body = {latex: m ? (m[1] ?? m[2] ?? m[3]).trim() : ''};
   }
   const i = index(c.id), next = {id: c.id, type, ...body};
   const old = view.get(c.id).el;
@@ -403,7 +424,10 @@ function remove(ids, edit = false) {
 // A state is a list of copies of the cells, and states share the copies that did not change. ⌘Z takes back one step, and the button all that was typed in one go.
 let now = [], past = [], future = [], holding = 0, runs = 0, lastEdit = 0;
 const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}');      // the page keeps the n in (n) up to date by itself
-const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && unnumbered(a.latex) === unnumbered(b.latex);
+// The page writes a^T as a^\top when it is a transpose. What was typed is kept here and is what the server reads, so that a^T is a power again when a becomes a number, and undo sees no change.
+const spelling = new Map();                           // the id of a cell -> each line the page has written there -> what was typed
+const asTyped = c => spelling.get(c.id)?.get(unnumbered(c.latex)) ?? c.latex, meant = c => unnumbered(asTyped(c));
+const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && meant(a) === meant(b);
 const place = (id, pos) => { const s = now.find(s => s.id === id); if (s) s.pos = pos; };      // where the cursor was, to put it back there
 function record({fresh = true, moved} = {}) {
   if (holding) return;
@@ -587,8 +611,8 @@ const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\
 const practicing = () => meta.sycamore?.practice === true;      // the page judges what is written and does not say the answer. Kept with the sheet
 const hidden = p => (p.quiet || practicing()) && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows, or this is practice. Errors, verdicts, and plots are always shown
 const secret = p => hidden(p) || practicing() && !!p.checks;      // the result of a claim holds both sides worked out
-const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === unnumbered(cellOf(id).latex);      // someone asked to see it, for the line as it is now
-const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : unnumbered(cellOf(r.id).latex); paint(r); };
+const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === meant(cellOf(id));      // someone asked to see it, for the line as it is now
+const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : meant(cellOf(r.id)); paint(r); };
 const literal = p => p.name && /^-?[\d.]+$/.test(p.rhs || '');
 const single = t => {                                 // two pairs of brackets around the same thing say no more than one
   const ends = [], open = []; for (let i = 0; i < t.length; i++) if (t[i] === '(') open.push(i); else if (t[i] === ')' && open.length) ends[open.pop()] = i;
@@ -608,7 +632,7 @@ function paint(r) {
   v.num.textContent = r.num ? `(${r.num})` : '';
   const o = v.out, many = r.parts.length > 1; o.replaceChildren(); o.className = many ? 'many' : '';
   const dots = cellOf(r.id).latex.replace(/\\operatorname\{[^}]*\}|\\[a-zA-Z]+/g, ' '), spelled = /[a-zA-Z]{3,}/.test(dots);      // var is read as v·a·r, which is worth saying. 2ab is not
-  const source = (spelled ? typed : bare)(cellOf(r.id).latex).replace(/;+$/, '');
+  const source = (spelled ? typed : bare)(r.top ?? cellOf(r.id).latex).replace(/;+$/, '');
   for (const p of r.parts) paintPart(r, p, o, many, source, spelled ? typed : bare);
   const p = r.parts[0]; if (!p) return;
   const more = Object.assign(document.createElement('div'), {className: 'more'}); o.append(more);
@@ -714,10 +738,10 @@ function graph(g) {
   return root;
 }
 
-function renumber() {   // keep the (n) shown inside formulas in step with the sheet, but leave the line being typed alone
+function renumber() {   // keep the (n) shown inside formulas, and the look of a transpose, in step with the sheet, but leave the line being typed alone
   for (const c of cells) {
-    if (c.type !== 'math' || !c.latex.includes('\\htmlData') || view.get(c.id).field.hasFocus()) continue;
-    const now = c.latex.replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
+    if (c.type !== 'math' || view.get(c.id).field.hasFocus()) continue;
+    const {from, to} = view.get(c.id).top ?? {}, now = (from !== undefined && meant(c) === unnumbered(from) ? to ?? asTyped(c) : c.latex).replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
     if (now !== c.latex) { c.latex = now; view.get(c.id).field.setValue(now, {silenceNotifications: true}); }
   }
 }
@@ -727,7 +751,7 @@ function sync() { for (const c of cells) { const v = view.get(c.id); if (c.type 
 
 async function evaluate(quiet = false) {
   sync();
-  const mine = ++turn, sent = cells.map(({id, type, latex}) => ({id, type, latex}));
+  const mine = ++turn, sent = cells.map(c => ({id: c.id, type: c.type, latex: c.type === 'math' ? asTyped(c) : c.latex}));
   if (!quiet) say('Working…');
   const got = new Map(), slow = setTimeout(() => { for (const c of cells) if (c.type === 'math' && c.latex.trim() && !got.has(c.id)) view.get(c.id)?.el.classList.add('stale'); }, 150);      // what is on the page is from before the change
   try {
@@ -740,7 +764,11 @@ async function evaluate(quiet = false) {
       if (mine !== turn) return clearTimeout(slow);
       buf += dec.decode(value || new Uint8Array(), {stream: !done});
       const lines = buf.split('\n'); buf = lines.pop();
-      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); if (cellOf(x.id)?.latex?.replace(/\s/g, '') === sent.find(s => s.id === x.id).latex?.replace(/\s/g, '')) paint(x); }
+      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); const from = sent.find(s => s.id === x.id).latex; const c = cellOf(x.id), v = view.get(x.id);
+        if (!c || meant(c)?.replace(/\s/g, '') !== unnumbered(from)?.replace(/\s/g, '')) continue;
+        v.top = {from, to: x.top};
+        if (x.top) { if (!spelling.has(x.id)) spelling.set(x.id, new Map()); spelling.get(x.id).set(unnumbered(x.top), from); }
+        paint(x); }
       if (done) break;
     }
     clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();

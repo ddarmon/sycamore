@@ -111,7 +111,7 @@ def evaluate(cells, emit, tab="", turn=0, numbers=False):
     sheet = compile_sheet(math, lambda i: "eq_" + re.sub(r"\W", "_", i), substituted if numbers else None)
     pretty = readable(math)
     for cell in sheet:
-        out = {"id": cell["id"], "num": cell.get("num"), "parts": []}
+        out = {"id": cell["id"], "num": cell.get("num"), "top": cell.get("top"), "parts": []}
         for r in cell["parts"]:
             res = {k: r.get(k) for k in ("reading", "kind", "ty", "name", "rhs", "error", "choices", "quiet", "same") if r.get(k) is not None}
             notes = list(r.get("notes", []))

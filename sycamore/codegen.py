@@ -152,6 +152,7 @@ class Gen:
         self.deps, self.defines, self.free, self.uses = {}, [], {}, {}
         self.new, self.auto, self.bare, self.stack, self.notes, self.touched, self.apart, self.renewed, self.facts = {}, {}, set(), [], [], set(), [], set(), []
         self.fresh = {k for k, _ in self.defined()}
+        self.turned, self.powers = [], []           # the T of each transpose, and each T that is an ordinary exponent
         self.below = set()                          # names that something is divided by
         self.bound = set()                          # names bound here that the distribution of a random variable mentions
 
@@ -1101,8 +1102,10 @@ class Gen:
     def g_T(self, n):
         a = self.gen(n.a)
         if a.ty == "s" and not n.sure:
+            self.powers.append(getattr(n, "at", None))
             return self.g_pow(N("pow", a=n.a, b=N("sym", base="T", acc=None, style=None, bold=False, sub=None, star="")))
-        return E(f"ws.T({a.whole()})", ATOM, a.ty, f"{a.raised()}^{{\\mathsf{{T}}}}", ATOM)
+        self.turned.append(getattr(n, "at", None))
+        return E(f"ws.T({a.whole()})", ATOM, a.ty, f"{a.raised()}^{{\\top}}", ATOM)
 
     def number(self, e, what):
         return e.whole() if e.ty == "s" else f"ws.scalar({e.code}, {what!r})"
@@ -1449,7 +1452,7 @@ class Gen:
     def g_deriv(self, n):
         if any(v.bold for v in n.vs):
             if (e := self.gen(n.a)).ty == "m" and n.a.k == "sym":
-                raise MathError(f"The derivative of a vector with respect to a vector is a matrix with two layout conventions, so it is not supported. The gradient of a number is: with a fixed vector $\\mathbf{{v}}$, take $\\nabla_{{{self.tex(n.vs[0])}}}\\left(\\mathbf{{v}}^{{\\mathsf{{T}}}}{e.tex}\\right)$.")
+                raise MathError(f"The derivative of a vector with respect to a vector is a matrix with two layout conventions, so it is not supported. The gradient of a number is: with a fixed vector $\\mathbf{{v}}$, take $\\nabla_{{{self.tex(n.vs[0])}}}\\left(\\mathbf{{v}}^{{\\top}}{e.tex}\\right)$.")
             raise MathError(f"A fraction with a vector on the bottom has two layout conventions. Use the gradient sign instead, as in $\\nabla_{{{self.tex(n.vs[0])}}}$.")
         for v in n.vs:
             if row := self.row(v):
@@ -2131,7 +2134,7 @@ class Gen:
         shown = self.tex(x)
         if not free:
             if self.parent(x):
-                raise MathError(f"Write this with the vector, as in $\\mathbf{{1}}^{{\\mathsf{{T}}}}{self.tex(self.parent(x)[1])}:=1$.")
+                raise MathError(f"Write this with the vector, as in $\\mathbf{{1}}^{{\\top}}{self.tex(self.parent(x)[1])}:=1$.")
             raise MathError(f"${shown}$ already has a value or a distribution above, so this cannot be assumed about it. To check it, write = in place of :=.")
         value = self.parse(rhs)
         v = self.gen(value)
@@ -2528,7 +2531,7 @@ class Gen:
         if b not in (")", "]") or len(ends) != 2 or not all(ends):
             if names[0].bold and any(t.v == "^" for t in rhs):
                 v = self.tex(names[0])
-                raise MathError(f"An interval is for single numbers here. For a vector with positive entries, write ${v}\\in\\mathbb{{R}}_{{>0}}^{{n}}$. For probabilities, add a line $\\mathbf{{1}}^{{\\mathsf{{T}}}}{v}:=1$.")
+                raise MathError(f"An interval is for single numbers here. For a vector with positive entries, write ${v}\\in\\mathbb{{R}}_{{>0}}^{{n}}$. For probabilities, add a line $\\mathbf{{1}}^{{\\top}}{v}:=1$.")
             raise MathError("Write an interval as (0, 1) or [0, 1].")
         lo, hi = (self.gen(Parser(e).full()) for e in ends)
         given = dict(self.free)
@@ -3207,7 +3210,7 @@ def compile_sheet(cells, labels, extra=None):
                 for k, x in intended(env, c["id"], labels, c["latex"]):
                     env.defs[k] = Def("broken", ver=env.tick(), cell=c["id"], tex=x, uses={}, free={})
                 continue
-            many, lead = len(stmts) > 1, False
+            many, lead, turned = len(stmts) > 1, False, []
             for i, (toks, hide) in enumerate(stmts):
                 pid = f"{c['id']}.{i}" if many else c["id"]
                 try:
@@ -3265,9 +3268,12 @@ def compile_sheet(cells, labels, extra=None):
                         env.said = r.get("end") if r["ty"] == "eq" else r.get("rhs") or r["reading"]      # the side that a line starting with = continues
                     elif many:
                         env.prev = None
+                turned += [t for t in toks if t.after is not None and not any(t is x for x in g.powers) and (any(t is x for x in g.turned) or bold_letter(t.after))]
                 r["id"] = pid
                 r["quiet"] = hide and r.get("kind") == "value" and r["ty"] not in ("eq", "plot")      # a verdict is never hidden, and neither is a plot
                 cell["parts"].append(r)
+            if (top := with_top(c["latex"], turned)) != c["latex"]:
+                cell["top"] = top
             ask = [ch for r in cell["parts"] for ch in r.get("choices", []) if "define" in ch]
             if len(ask) > 1:
                 src = c["latex"]
@@ -3277,6 +3283,19 @@ def compile_sheet(cells, labels, extra=None):
                     r["choices"] = [ch for ch in r.get("choices", []) if "define" not in ch]
                 next(r for r in cell["parts"] if "error" in r)["choices"].insert(0, {"label": "Define all of these", "replace": src})
     return out
+
+
+def bold_letter(n):
+    """Is this a vector or a matrix by its look alone? A line such as z_i := w^T x_i is computed only when it is used."""
+    return n.k == "sym" and bool(n.bold) or n.k in ("paren", "neg", "add") and isinstance(getattr(n, "a", None), N) and bold_letter(n.a)
+
+
+def with_top(src, turned):
+    """The line with every transpose written as ^{\\top}, however it was typed: T, \\mathsf{T}, \\intercal. An exponent T of a number stays."""
+    for t in sorted(turned, key=lambda t: t.pos, reverse=True):
+        if src[t.pos:t.end] != r"\top":
+            src = src[:t.pos] + (r"{\top}" if src[:t.pos].rstrip().endswith("^") else r"\top") + (" " if src[t.end:t.end + 1].isalpha() and not src[:t.pos].rstrip().endswith("^") else "") + src[t.end:]
+    return re.sub(r"\\(?:mathbf|boldsymbol|bm|mathit)\{\\top\}", r"{\\top}", src).replace(r"{{\top}}", r"{\top}")
 
 
 def problem(err, pid, src=""):
