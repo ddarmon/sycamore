@@ -593,7 +593,7 @@ const literal = p => p.name && /^-?[\d.]+$/.test(p.rhs || '');
 const single = t => {                                 // two pairs of brackets around the same thing say no more than one
   const ends = [], open = []; for (let i = 0; i < t.length; i++) if (t[i] === '(') open.push(i); else if (t[i] === ')' && open.length) ends[open.pop()] = i;
   const drop = new Set(); ends.forEach((e, i) => { if (t[i + 1] === '(' && ends[i + 1] === e - 1) { drop.add(i); drop.add(e); } });
-  return [...t].filter((_, i) => !drop.has(i)).join('');
+  return t.split('').filter((_, i) => !drop.has(i)).join('');      // by the same count as t[i]: the sign for bold takes two
 };
 function togglePractice() {
   meta = {...meta, sycamore: {...meta.sycamore, practice: !practicing()}};
