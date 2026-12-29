@@ -1774,6 +1774,7 @@ class Gen:
 
     def g_eq(self, n):
         es = [self.gen(s) for s in n.sides]
+        self.said = [e.tex for e in es]                 # how each side is read
         rel = n.rel if isinstance(n.rel, (list, tuple)) else [n.rel] * (len(es) - 1)
         digits = [self.decimals(a, b) if r == r"\approx" else None for a, b, r in zip(n.sides, n.sides[1:], rel)]
         extra = "" if all(r == "=" for r in rel) else f", rel={rel[0] if len(set(rel)) == 1 else list(rel)!r}" if len(set(rel)) > 1 else f", rel={rel[0]!r}"
@@ -2181,7 +2182,8 @@ class Gen:
             self.offer(parts, seps[0])
         n = N("eq", sides=([first] if first else []) + [self.parse(p) for p in parts[bool(first):]], rel=[s.v for s in seps])
         e = self.g_eq(n)
-        return self.done(e.code, e.tex, "eq", n)
+        said = [self.env.said if first else self.said[0], *self.said[1:]]
+        return dict(self.done(e.code, e.tex, "eq", n), same=[a == b and r.v == "=" for a, b, r in zip(said, said[1:], seps)], end=said[-1])
 
     def g_last(self, n):
         e = self.g_ref(n)
@@ -3260,6 +3262,7 @@ def compile_sheet(cells, labels, extra=None):
                         env.labels[pid] = Def("value", ty=r["ty"], py=labels(pid), cell=pid, tex=f"({num})", node=r["node"], ver=env.tick(), free=dict(r["free"]),
                                               uses={**r["uses"], **{q: g.ver(q) for q in r["free"] if q not in r["uses"]}}, member=None)
                         env.prev = (pid, r["ty"])
+                        env.said = r.get("end") if r["ty"] == "eq" else r.get("rhs") or r["reading"]      # the side that a line starting with = continues
                     elif many:
                         env.prev = None
                 r["id"] = pid

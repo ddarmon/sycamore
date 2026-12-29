@@ -31,6 +31,14 @@ for cell, (line, want, shown) in zip(compile_sheet(cells, lambda i: "eq_" + i.re
     ok(f"{line} in Jupyter", last == "value" or last[:2] == "eq" and last[2:].isdigit(), shown)
 ok("the values are the same with and without", run([l + ";" for l in ("a:=2", "a^2", "a^2=5")]), run(["a:=2", "a^2", "a^2=5"]))
 ok("a hidden result can be used below", run([r"a:=2,b:=a+1;", "b", "b+1;", "=4"])[1:], ["3", "4", "true"])
+# which claims have the same thing on both sides, as they are read
+G = r"\nabla_{\mathbf{x}}(\mathbf{x}^T\mathbf{A}\mathbf{x})"
+CLAIMS = [(r"\mathbf{x}\in\mathbb{R}^d", None), (r"\mathbf{A}\in\mathbb{R}^{d\times d}", None), (G + "=" + G, [True]), (G + ";", None), ("=" + G, [True]), (r"=(\mathbf{A}+\mathbf{A}^T)\mathbf{x}", [False]), (r"=(\mathbf{A}+\mathbf{A}^T)\mathbf{x}", [True]),
+          (r"=\mathbf{A}\mathbf{x}+\mathbf{A}^T\mathbf{x}", [False]), ("J:=1+2", None), ("=1+2", [True]), ("=3", [False]), ("1=1=2-1", [True, False]), ("1<1", [False])]
+got = compile_sheet([dict(id=f"s{i}", latex=l) for i, (l, _) in enumerate(CLAIMS)], lambda i: "eq_" + i)
+for cell, (line, want) in zip(got, CLAIMS):
+    ok(f"the same on both sides: {line}", cell["parts"][0].get("same"), want)
+ok("practice is kept with the sheet", [to_notebook([], {}, m)["metadata"]["sycamore"].get("practice") for m in ({"sycamore": {"practice": True}}, {"sycamore": {"practice": False}}, {"sycamore": 3}, {}, None)], [True, None, None, None, None])
 nb = to_notebook(cells, {})
 ok("the lines come back from the file", [c["latex"] for c in from_notebook(json.loads(json.dumps(nb)))], [l for l, _, _ in LINES])
 print(f"{bad} FAILED" if bad else "ALL PASS")

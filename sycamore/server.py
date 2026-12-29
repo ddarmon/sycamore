@@ -113,7 +113,7 @@ def evaluate(cells, emit, tab="", turn=0, numbers=False):
     for cell in sheet:
         out = {"id": cell["id"], "num": cell.get("num"), "parts": []}
         for r in cell["parts"]:
-            res = {k: r.get(k) for k in ("reading", "kind", "ty", "name", "rhs", "error", "choices", "quiet") if r.get(k) is not None}
+            res = {k: r.get(k) for k in ("reading", "kind", "ty", "name", "rhs", "error", "choices", "quiet", "same") if r.get(k) is not None}
             notes = list(r.get("notes", []))
             res["code"] = pretty.get(r["id"], "")
             if "error" not in r and r["code"]:

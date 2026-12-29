@@ -329,7 +329,7 @@ function markdown(cs) {      // for pasting into a note, an email, or a chat
     if (c.type === 'text') return c.text;
     if (c.type === 'raw') return '```python\n' + c.text + '\n```';
     const r = view.get(c.id)?.res, p = r?.parts ?? [], line = strip(c.latex);
-    const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.tex ? `: $${k.tex}$` : k.note ? `: ${k.note}` : '') + (k.more ? ` ${k.more}` : ''));
+    const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.status === 'false' && practicing() && !isOpen(c.id, 'why') ? k.slip ? `. ${k.slip}` : '' : (k.tex ? `: $${k.tex}$` : k.note ? `: ${k.note}` : '') + (k.more ? ` ${k.more}` : '')));
     const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && !hidden(p[0]) && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? (p[0].numbers && !p[0].numbers.near && same(p[0].numbers.tex) !== same(p[0].tex) ? ' = ' + p[0].numbers.tex : '') + ' = ' + p[0].tex : '';
     return line.trim() ? `$$\n${line}${value}\n$$` + (said.length ? `\n\n${said.join('. ')}` : '') : '';
   }).filter(Boolean).join('\n\n') + '\n';
@@ -359,7 +359,7 @@ function commandKey(e) {
     v: () => paste(false), V: () => paste(true), z: () => undo(true), Z: () => redo(true),
     d: () => { if (two === 'dd') remove(picked().map(c => c.id)); else pending = 'd'; },
     m: () => { atOnce(() => { for (const c of picked()) convert(c, 'text'); }); evaluate(); command(last, true); }, y: () => { atOnce(() => { for (const c of picked()) convert(c, 'math'); }); evaluate(); command(last, true); },
-    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), M: join, n: toggleNumbers, s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
+    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), M: join, n: toggleNumbers, p: togglePractice, s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
   if (acts[k]) { e.preventDefault(); e.stopPropagation(); acts[k](); }
 }
 document.addEventListener('keydown', e => {
@@ -467,7 +467,7 @@ function arrange(fixed) {
   if (k < 0) { k = 0; $('#sheet').append(el(0)); }
   const put = (i, where) => {
     const c = cells[i], old = view.get(c.id);
-    if (old.el.isConnected) { old.el.remove(); build(c); const v = view.get(c.id); v.open = old.open; again.push([v, old]); }
+    if (old.el.isConnected) { old.el.remove(); build(c); const v = view.get(c.id); v.open = old.open; v.why = old.why; again.push([v, old]); }
     where(el(i));
   };
   for (let i = k + 1; i < cells.length; i++) if (el(i - 1).nextElementSibling !== el(i)) put(i, x => el(i - 1).after(x));
@@ -584,7 +584,23 @@ const splitBold = t => {                              // bold Xw is bold X next 
 const typed = t => splitBold(t).replace(/\^\{((?:\\prime|\\doubleprime)+)\}/g, (_, p) => "'".repeat(p.length > 6 && p !== '\\prime' ? 2 : 1)).replace(/\\left\|\\left\||\\right\|\\right\||\\[lr]Vert|\\Vert|\|\|/g, '\u2016').replace(/\\coloneqq?/g, ':=').replace(/\\lbrack/g, '[').replace(/\\rbrack/g, ']').replace(/\\operatorname/g, '').replace(/\\mathsf\{T\}|\\top/g, 'T').replace(/\\left\.|\\[bB]igg?[lr]?(?![a-z])/g, '').replace(/\\(left|right|,|;|:|mathrm|htmlData\{[^}]*\})|[\s{}]/g, '');
 const bare = t => typed(t.replace(/\\partial/g, 'd')).replace(/\\cdot|\\times/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\\(ln|log|exp|sin|cos|tan)\(([a-zA-Z]|\\[a-zA-Z]+)\)(?=$|[-+=),:]|\\(ln|log|exp|sin|cos|tan))/g, '\\$1$2');      // ln L is ln(L)
 const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)(?=$|=|<|>|\\leq|\\geq)/g, '$1');      // brackets around a sum at the end of a side say nothing new
-const hidden = p => p.quiet && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows. Errors, verdicts, and plots are always shown
+const practicing = () => meta.sycamore?.practice === true;      // the page judges what is written and does not say the answer. Kept with the sheet
+const hidden = p => (p.quiet || practicing()) && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows, or this is practice. Errors, verdicts, and plots are always shown
+const secret = p => hidden(p) || practicing() && !!p.checks;      // the result of a claim holds both sides worked out
+const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === unnumbered(cellOf(id).latex);      // someone asked to see it, for the line as it is now
+const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : unnumbered(cellOf(r.id).latex); paint(r); };
+const literal = p => p.name && /^-?[\d.]+$/.test(p.rhs || '');
+const single = t => {                                 // two pairs of brackets around the same thing say no more than one
+  const ends = [], open = []; for (let i = 0; i < t.length; i++) if (t[i] === '(') open.push(i); else if (t[i] === ')' && open.length) ends[open.pop()] = i;
+  const drop = new Set(); ends.forEach((e, i) => { if (t[i + 1] === '(' && ends[i + 1] === e - 1) { drop.add(i); drop.add(e); } });
+  return t.split('').filter((_, i) => !drop.has(i)).join('');      // by the same count as t[i]: the sign for bold takes two
+};
+function togglePractice() {
+  meta = {...meta, sycamore: {...meta.sycamore, practice: !practicing()}};
+  for (const v of view.values()) v.open = v.why = undefined;
+  showPractice(); changed(); for (const v of view.values()) if (v.res) { const late = v.el.classList.contains('stale'); paint(v.res); v.el.classList.toggle('stale', late); }
+}
+const showPractice = () => $('#practice').setAttribute('aria-pressed', practicing());
 const same = t => t.replace(/\\mathrm\{e\}/g, 'e').replace(/\\(left|right|cdot|,)|[\s{}]/g, '');
 function paint(r) {
   const v = view.get(r.id); if (!v?.out) return;
@@ -601,14 +617,20 @@ function paint(r) {
   const next = f => { const c = add('math', r.id, {latex: `\\operatorname{${f}}\\left(${ref}\\right)`}); evaluate(); focus(c.id); };
   if (r.num && !p.error && ['s', 'm', 'eq'].includes(p.ty)) for (const f of ['simplify', 'expand', 'factor']) act(f, () => next(f));
   if (r.num && p.ty === 'eq') act('solve', () => next('solve'));
-  if (r.parts.some(p => hidden(p) && p.tex)) act(v.open ? 'hide result' : 'show result', () => { v.open = !v.open; paint(r); });
-  if (r.parts.some(p => p.tex)) act('copy LaTeX', () => navigator.clipboard.writeText(r.parts.filter(p => p.tex).map(p => p.tex).join(', ')).then(() => say('Copied.')));
+  const veiled = r.parts.some(p => hidden(p) && !p.quiet && p.tex && !literal(p) && !(p.name && same(p.rhs) === same(p.tex))), why = practicing() && r.parts.some(p => p.checks?.some(k => k.status === 'false' && (k.tex || k.note)));
+  for (const [on, what, label] of [[veiled, 'open', 'result'], [why, 'why', 'why']]) if (on) {      // in practice, below the line
+    const d = Object.assign(document.createElement('div'), {className: 'veiled'}), b = Object.assign(document.createElement('button'), {textContent: `${isOpen(r.id, what) ? 'hide' : 'show'} ${label}`});
+    b.onmousedown = e => e.preventDefault(); b.onclick = () => flip(r, what); d.append(b); more.before(d);
+  }
+  if (!veiled && r.parts.some(p => p.quiet && hidden(p) && p.tex)) act(isOpen(r.id, 'open') ? 'hide result' : 'show result', () => flip(r, 'open'));
+  const copy = r.parts.filter(p => p.tex && !(practicing() && secret(p) && !(hidden(p) && isOpen(r.id, 'open'))));
+  if (copy.length) act('copy LaTeX', () => navigator.clipboard.writeText(copy.map(p => p.tex).join(', ')).then(() => say('Copied.')));
   if (r.parts.some(p => p.code)) act('SymPy code', () => { const old = o.querySelector('pre'); if (old) old.remove(); else { const c = document.createElement('pre'); c.textContent = r.parts.map(p => p.code).filter(Boolean).join('\n'); o.append(c); } });
 }
 function paintPart(r, p, o, many, source, typed) {
   const div = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; o.append(d); return d; };
   const own = t => source[0] === '=' ? typed(t).replace(/^\(\d+\)/, '') : typed(t);      // a line that starts with = continues (4)
-  const clear = many ? (p.name ? source.includes(typed(p.name)) && source.includes(typed(p.rhs)) : source.includes(typed(p.reading || ''))) : openEnded(own(p.reading || '')) === openEnded(source);
+  const clear = many ? (p.name ? source.includes(typed(p.name)) && source.includes(typed(p.rhs)) : source.includes(typed(p.reading || ''))) : openEnded(own(p.reading || '')) === openEnded(source) || single(openEnded(own(p.reading || ''))) === single(openEnded(source));
   if (p.reading && !clear) div('read', 'Read as ' + tex(p.reading, true));
   const above = sheet.cells.slice(0, sheet.cells.findIndex(c => c.id === r.id)).flatMap(c => sheet.view.get(c.id)?.res?.parts || []).map(q => q.note || '').join(' ');
   const note = (p.note || '').replace(/\S+ is applied to each entry of the vector\.\s*/g, t => above.includes(t.trim()) ? '' : t);      // said once is enough
@@ -635,17 +657,22 @@ function paintPart(r, p, o, many, source, typed) {
       row.append(b);
     }
     if (row.children.length) d.append(row);
-  } else if (hidden(p) && !view.get(r.id).open) {
+  } else if (hidden(p) && !isOpen(r.id, 'open')) {
     return;
   } else if (p.checks) {
-    if (put) numbered(put.tex);
+    const tell = !practicing() || isOpen(r.id, 'why');
+    if (put && tell) numbered(put.tex);
     const said = {true: 'True', false: 'Not always true:', open: 'Not proved.'};
-    for (const k of p.checks) div('check ' + k.status, `<b>${said[k.status]}</b> ${k.tex ? k.tex.split(/(?<=,)\\; /).map(t => `<span class="piece">${tex(t, true)}</span>`).join(' ') : message(k.note || '')}${k.more ? `<span class="more">${message(k.more)}</span>` : ''}`);
+    p.checks.forEach((k, i) => {
+      if (k.status === 'true' && p.same?.[i]) return div('check open', '<b>True,</b> but both sides are the same.');
+      if (k.status === 'false' && !tell) return div('check false', `<b>Not always true</b>${k.slip ? `<span class="more">${message(k.slip)}</span>` : ''}`);
+      div('check ' + k.status, `<b>${said[k.status]}</b> ${k.tex ? k.tex.split(/(?<=,)\\; /).map(t => `<span class="piece">${tex(t, true)}</span>`).join(' ') : message(k.note || '')}${k.more ? `<span class="more">${message(k.more)}</span>` : ''}`);
+    });
   } else if (p.plot) {
     o.append(graph(p.plot));
   } else if (p.tex && p.kind === 'value') {
     const left = p.name || (many ? p.reading : ''), echo = same(p.name ? p.rhs : p.reading) === same(p.tex);
-    const plain = /^-?(\d+|\\frac\{\d+\}\{\d+\})$/.test(p.tex.replace(/\s/g, '')), literal = p.name && /^-?[\d.]+$/.test(p.rhs || '');      // no need to repeat a typed 9/10 as 0.9
+    const plain = /^-?(\d+|\\frac\{\d+\}\{\d+\})$/.test(p.tex.replace(/\s/g, '')), given = literal(p);      // no need to repeat a typed 9/10 as 0.9
     const long = p.name && p.tex.length > 90 && p.tex.length > 2 * (p.rhs ?? '').length;      // L := ... written out without the names it was built from
     const chain = put && !put.near && !long;
     if (chain) numbered(`${left}=${put.tex}`, `=${p.tex}`, p.near);
@@ -654,7 +681,7 @@ function paintPart(r, p, o, many, source, typed) {
       const b = document.createElement('button'), d = div('read', ''); b.textContent = 'show the value'; b.onmousedown = e => e.preventDefault(); d.append(b);
       b.onclick = () => { d.className = 'out'; d.innerHTML = `<span>${tex(left + '=' + p.tex)}</span>`; fit(d.firstChild, left + '=' + p.tex); };
     }
-    if (!chain && !literal && !long && (!echo || (p.near && !plain))) {
+    if (!chain && !given && !long && (!echo || practicing() && !p.name || (p.near && !plain))) {
       const whole = (p.ty === 'list' ? '' : left + '=') + p.tex, d = div('out', `<span>${tex(whole)}</span>` + (p.near ? `<span class="near">${tex('\\approx ' + p.near)}</span>` : ''));
       if (whole.length > 60) fit(d.firstChild, whole);
     }
@@ -739,7 +766,7 @@ async function write() {
   if (!dirty || !name) return !dirty;
   dirty = false;
   const mine = visit, sent = {name, cells, meta, stamp: stampNow};
-  const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => (p.tex || p.plot) && !hidden(p)).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
+  const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => (p.tex || p.plot) && !hidden(p) && !secret(p)).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
   try {
     const r = await api('/api/save', {...sent, results}), j = await r.json();
     if (r.status === 409) {
@@ -791,6 +818,7 @@ async function list() {
 }
 function load(cs, n, st, m = {}, place = '') {
   visit++; touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
+  showPractice();
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
   view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false; shape();
   anchor = last = null; endDrag(); forget();
@@ -899,7 +927,7 @@ for (const [title, latex, face] of palette) {
 }
 for (const b of document.querySelectorAll('#tools > button')) b.onmousedown = e => e.preventDefault();
 for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => focus(add(b.dataset.add).id);
-$('#undo').onclick = () => undo(true); $('#redo').onclick = () => redo(true); $('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal(); $('#numbers').onclick = toggleNumbers; showNumbers();
+$('#undo').onclick = () => undo(true); $('#redo').onclick = () => redo(true); $('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal(); $('#numbers').onclick = toggleNumbers; $('#practice').onclick = togglePractice; showNumbers();
 $('#update').onclick = async () => { if (await leave()) { dirty = false; location.reload(); } };
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
 $('#name').onkeydown = e => { if (e.key === 'Escape') showName(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); command(last); } };
