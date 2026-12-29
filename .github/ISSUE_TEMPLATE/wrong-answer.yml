@@ -1,0 +1,40 @@
+name: A wrong answer
+description: Sycamore gave a wrong result, called a false line true, or called a true line false
+title: "Wrong answer: "
+labels: ["wrong answer"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you. This is the most useful report there is.
+  - type: textarea
+    id: lines
+    attributes:
+      label: The lines
+      description: >-
+        The line that is wrong and every line above it that it depends on, such as definitions. In Sycamore, press Esc,
+        select the cells with Shift and the arrow keys, press C, and paste here.
+      placeholder: |
+        $$
+        x := 3
+        $$
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What Sycamore said
+      description: The result or the verdict (True, Not always true, Not proved), and "Read as" if it is shown
+    validations:
+      required: true
+  - type: textarea
+    id: right
+    attributes:
+      label: What is right, and how you know
+      description: A short derivation, a counterexample, a number checked another way, or a reference
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In the app, Sycamore > About Sycamore. Otherwise what `git log -1 --format=%h` prints in the folder

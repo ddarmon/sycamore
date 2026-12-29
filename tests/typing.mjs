@@ -1,5 +1,5 @@
 // What naturally typed lines turn into, with no arrow keys. Usage: node typing.mjs <playwright dir> <url> [pattern, or a part such as 2/3]
-import {launch} from './engine.mjs';
+import {launch, cmd} from './engine.mjs';
 const [,, dir, url, only] = process.argv, part = only?.match(/^(\d)\/(\d)$/);      // 2/3 is the second of three parts
 // left: the keys. right: the formula. \left, \right, thin spaces, and braces around one symbol do not matter
 const all = String.raw`
@@ -496,7 +496,7 @@ await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field');
 await p.route('**/api/evaluate', r => r.abort());        // only the typing is tested here
 let bad = 0;
 for (const [keys, want] of lines) {
-  for (const ch of keys) await (ch === '⌘' ? p.keyboard.press('Meta+b') : p.keyboard.type(ch));      // ⌘ is ⌘B
+  for (const ch of keys) await (ch === '⌘' ? p.keyboard.press(cmd + '+b') : p.keyboard.type(ch));      // ⌘ is ⌘B
   await p.keyboard.press('Enter');
   const got = await p.evaluate(() => { const c = sheet.cells.filter(c => c.type === 'math').at(-2); return c && sheet.view.get(c.id).field.value; });
   if (want === '*' ? /placeholder/.test(got) : plain(got) !== plain(want)) { bad++; console.log(`FAIL ${keys}\n     got  ${got}\n     want ${want}`); } else if (want === '*') console.log(`note ${keys}  gives  ${got}`);

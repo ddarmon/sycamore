@@ -1,5 +1,5 @@
 // Files, names, and typing details in the real page. Usage: node files.mjs <playwright dir> <url> <out dir> <sheets folder>
-import {launch} from './engine.mjs';
+import {launch, cmd} from './engine.mjs';
 import {readFileSync, writeFileSync, existsSync, readdirSync, statSync, rmSync} from 'fs';
 const [,, dir, url, out, folder] = process.argv;
 const nb = {cells: [
@@ -13,7 +13,7 @@ const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m
 let asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
 let bad = 0;
 const is = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
-const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : ch === '⌘' ? await p.keyboard.press('Meta+b') : await p.keyboard.type(ch); };
+const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : ch === '⌘' ? await p.keyboard.press(cmd + '+b') : await p.keyboard.type(ch); };
 const src = () => p.evaluate(() => sheet.cells.map(c => { const f = sheet.view.get(c.id).field; return c.type === 'math' ? f.value : 'T:' + c.text; }));
 const read = n => JSON.parse(readFileSync(`${folder}/${n}.sycamore`));
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };

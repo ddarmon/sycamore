@@ -1,5 +1,5 @@
 // Lines typed with the keyboard, and what the page must say about them. ⌘ is ⌘B. Then lines loaded as LaTeX, which must keep their brackets.
-import {launch} from './engine.mjs';
+import {launch, cmd} from './engine.mjs';
 const [,, dir, url] = process.argv;
 const SHEETS = [
   ['⌘x_i ,⌘w in RR^d', '', 'S:=1/2 sum_i=1 ^n (y_i -⌘w^T ⌘x_i )^2', '=', 'grad_⌘w S=-sum_i=1 ^n (y_i -⌘w^T ⌘x_i )⌘x_i', 'true', 'grad_⌘w S=sum_i=1 ^n (y_i -⌘w^T ⌘x_i )⌘x_i', 'false', 'grad^2 _⌘w S=sum_i=1 ^n ⌘x_i ⌘x_i ^T', 'true',
@@ -13,7 +13,7 @@ let bad = 0, n = 0;
 await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field');
 for (const s of SHEETS) {
   const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id); await p.waitForTimeout(300);
-  for (let i = 0; i < s.length; i += 2) { for (const ch of s[i]) await (ch === '⌘' ? p.keyboard.press('Meta+b') : p.keyboard.type(ch)); await p.keyboard.press('Enter'); await p.waitForTimeout(100); }
+  for (let i = 0; i < s.length; i += 2) { for (const ch of s[i]) await (ch === '⌘' ? p.keyboard.press(cmd + '+b') : p.keyboard.type(ch)); await p.keyboard.press('Enter'); await p.waitForTimeout(100); }
   await p.waitForTimeout(500); await p.waitForFunction(() => !document.querySelector('.stale, .busy'), null, {timeout: 60000}).catch(() => {});
   const got = await p.evaluate(() => sheet.cells.map(c => { const r = sheet.view.get(c.id).res?.parts?.[0] || {}; return r.error ? 'REFUSED ' + r.error : r.checks ? r.checks.map(k => k.status).join() : r.tex ? '=' : ''; }));
   for (let i = 0; i < s.length; i += 2) { n++; if (got[i / 2] !== s[i + 1]) { bad++; console.log('FAIL', s[i], '\n     got ', got[i / 2], '\n     want', s[i + 1]); } }

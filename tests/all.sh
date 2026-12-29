@@ -1,14 +1,16 @@
 #!/bin/bash
 # Run every check, about 4 minutes: first the ones in a browser, in two groups, then the math on all processors but two. Usage: tests/all.sh [folder that has playwright-core in its node_modules]
 # With ENGINE=webkit in front, only the browser checks run, in the engine of Safari and of Sycamore.app.
+# With PART=browser, PART=math, or PART=rest (Jupyter, and what happens when Sycamore itself fails) in front, only those run. JOBS=2 runs two at once.
 # Without the folder, the browser checks are skipped. Needs Chrome and node for those, and uvx (it fetches nbconvert the first time) for the Jupyter check.
 # Uses ports 7451 to 7459 and 7469 and temporary folders. It never touches your sheets.
 cd "$(dirname "$0")/.." || exit 1
 PW=${1:+$(cd "$1" && pwd)}; T=$(mktemp -d); PY=${PYTHON:-.venv/bin/python}; export PYTHONDONTWRITEBYTECODE=1
 trap 'exec 2> /dev/null; kill $(cat "$T"/*.pid 2>/dev/null) 2>/dev/null; rm -rf "$T"' EXIT
-run() { n=$1; shift; ("$@" > "$T/$n.out" 2>&1; echo $? > "$T/$n.rc") & W="$W $!"; }
+run() { n=$1; shift; while [ "$JOBS" ] && [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.3; done; ("$@" > "$T/$n.out" 2>&1; echo $? > "$T/$n.rc") & W="$W $!"; }
 serve() { mkdir -p "$T/s$1"; SYCAMORE_SECONDS=${2:-20} SYCAMORE_DIR="$T/s$1" SYCAMORE_PORT=745$1 "$PY" -m sycamore > "$T/s$1.log" 2>&1 & echo $! > "$T/$1.pid"; disown; }
-if [ "$PW" ]; then
+[ "$ENGINE" = webkit ] && PART=browser            # the math does not depend on the browser
+if [ "$PW" ] && [ "${PART:-browser}" = browser ]; then
   for i in 1 2 3 4 5 6 8 9; do serve $i; done; serve 7 4; sleep 2; u=http://127.0.0.1:745
   cat > "$T/start.sh" <<X
 cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY" -m sycamore > "$T/s7.log" 2>&1 & echo \$! > "$T/7.pid"
@@ -21,10 +23,12 @@ X
   run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
   wait $W; W=                                     # these depend on time, so the math must not compete with them
 fi
-if [ "$ENGINE" != webkit ]; then                 # the math does not depend on the browser
+if [ "${PART:-math}" = math ]; then
   parts=$(( $(getconf _NPROCESSORS_ONLN) - 2 )); [ $parts -lt 4 ] && parts=4      # two processors stay free for other work
   for k in $(seq 0 $((parts - 1))); do run cases$k "$PY" tests/check.py $k $parts; done
   wait $W; W=; for k in $(seq 0 $((parts - 1))); do run numbers$k "$PY" tests/substituted.py $k $parts; done
+fi
+if [ "${PART:-rest}" = rest ]; then
   run contained "$PY" tests/contained.py
   "$PY" tests/examples.py "$T/nb" > /dev/null
   run jupyter bash -c "cd '$T/nb' && for f in *.sycamore; do mv \"\$f\" \"\${f%.sycamore}.ipynb\"; done && uvx --quiet --from nbconvert --with ipykernel --with sympy==1.14.0 jupyter-nbconvert --to notebook --execute --output-dir out Example*.ipynb"

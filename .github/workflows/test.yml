@@ -1,0 +1,67 @@
+name: Tests
+on:
+  push:
+    branches: [main, ci]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PLAYWRIGHT: "1.66.1"
+
+jobs:
+  math:
+    name: Math, part ${{ matrix.part }} (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --no-dev --frozen
+      - name: Lines with known results, and lines with their numbers plugged in
+        run: |
+          bad=0
+          for t in check substituted; do
+            .venv/bin/python tests/$t.py ${{ matrix.part }} 8 & a=$!
+            .venv/bin/python tests/$t.py $((${{ matrix.part }} + 4)) 8 & b=$!
+            wait $a || bad=1; wait $b || bad=1
+          done
+          exit $bad
+
+  page:
+    name: Page in Chrome (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --no-dev --frozen
+      - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm install --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
+      - run: PART=browser JOBS=2 tests/all.sh "$RUNNER_TEMP/pw"
+      - run: PART=rest tests/all.sh
+        if: always()
+
+  mac:
+    name: App, and page in WebKit (Mac)
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --no-dev --frozen
+      - run: tests/app.sh
+      - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm install --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT" && npx playwright-core install webkit
+        if: always()
+      - run: ENGINE=webkit JOBS=3 tests/all.sh "$RUNNER_TEMP/pw"
+        if: always()

@@ -28,6 +28,7 @@ function fit(el, latex) {
   if (parts.length > 1) { el.classList.add('wrap'); el.innerHTML = parts.map((p, i) => `<span>${tex(i ? p.replace(/^[-+]/, '$&\\;') : p)}</span>`).join(' '); }
 }
 const tex = (s, inline) => convertLatexToMarkup(s, {defaultMode: inline ? 'inline-math' : 'math'});
+const onMac = /Mac|iPhone|iPad/.test(navigator.platform), withCommand = e => onMac ? e.metaKey : e.ctrlKey;
 const esc = s => s.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const uid = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(16).padStart(2, '0')).join('');
 
@@ -163,8 +164,8 @@ function build(c) {
       if (e.key === 'Enter' && f.mode !== 'latex') { e.preventDefault(); evaluate(); nextLine(c.id); }
       else if (e.key === 'Escape' && f.mode !== 'latex') { e.preventDefault(); e.stopPropagation(); command(c.id); }
       else if (e.key === 'Backspace' && !f.value && f.mode !== 'latex') { e.preventDefault(); remove([c.id], true); }
-      else if (e.metaKey && e.key === 'b') { e.preventDefault(); bold(); }
-      else if (e.metaKey && e.key === 'l') { e.preventDefault(); askRef(); }
+      else if (withCommand(e) && e.key === 'b') { e.preventDefault(); bold(); }
+      else if (withCommand(e) && e.key === 'l') { e.preventDefault(); askRef(); }
       else if (boldNext && e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); boldNext = false; showBold(); boldWord = {at: f.selection.ranges[0][0], text: e.key}; f.insert(`\\mathbf{${e.key}}`, {selectionMode: 'after'}); f.dispatchEvent(new Event('input')); }
     }, true);
   } else {

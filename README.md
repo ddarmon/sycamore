@@ -90,8 +90,14 @@ As of December 29, 2026:
 - Some conditions that are impossible still give a number, such as `E[θ | X = n + 1]` for a binomial X.
 - Not supported: definitions by cases, softmax of a matrix, `E[X | X > 0]`, gradients by a symmetric matrix, and a normal variable with mean **w**ᵀ**x**_i for vectors **x**_i.
 
+## Report a wrong answer
+
+Open an [issue](https://github.com/ddarmon/sycamore/issues/new/choose) and choose "A wrong answer". It asks for the lines, what Sycamore said, and what is right. Nothing helps this beta more.
+
 ## Who made it
 
-The code was written by Claude in Claude Code on December 28 and 29, 2026, at the request of David Darmon, and tested by programs and by other agents. No person has read it. Each round of review found wrong verdicts, all recorded in `tests/reviews.py`, so expect more, mostly where names are redefined in the middle of a sheet. A line that Sycamore gets wrong is the most useful thing to report.
+The code was written by Claude in Claude Code on December 28 and 29, 2026, at the request of David Darmon, and tested by programs and by other agents. No person has read it. Each round of review found wrong verdicts, all recorded in `tests/reviews.py`, so expect more, mostly where names are redefined in the middle of a sheet.
 
-`static/vendor` holds [MathLive](https://github.com/arnog/mathlive) 0.111.4 with one change (MIT license, `static/vendor/LICENSE.txt`) and the KaTeX fonts (SIL Open Font License 1.1, `static/vendor/fonts/OFL.txt`).
+## License
+
+MIT, see [LICENSE](LICENSE). `static/vendor` holds [MathLive](https://github.com/arnog/mathlive) 0.111.4 with one change (MIT license, `static/vendor/LICENSE.txt`) and the KaTeX fonts (SIL Open Font License 1.1, `static/vendor/fonts/OFL.txt`).
