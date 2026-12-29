@@ -15,4 +15,10 @@ is('the second sheet is saved under its own name', [sheets(), has('Sheet 2', '22
 // a save starts while the sheet gets a new name
 late = {'/api/rename': 1500}; await type('33+c'); await p.fill('#name', 'Third'); await p.keyboard.press('Enter'); await wait(400); await p.evaluate(() => sheet.focus(sheet.cells.at(-1).id)); await type('44+d'); await wait(2500); late = {}; await wait(1500);
 is('a new name and a save at the same time', [sheets(), has('Third', '44+d'), await p.evaluate(() => sheet.name)], [['Sheet 1.sycamore', 'Third.sycamore'], true, 'Third']);
+// the last keys come while the next sheet is on its way
+const at = n => p.waitForFunction(n => sheet.name === n, n), last = () => p.evaluate(() => sheet.focus(sheet.cells.at(-1).id));
+await last(); late = {'/api/open': 1200}; await p.evaluate(() => { sheet.open('Sheet 1'); }); await wait(500); await p.keyboard.type('55+e'); await at('Sheet 1'); late = {};
+is('what is typed while another sheet is opened', [has('Third', '55+e'), await p.evaluate(() => sheet.cells.some(c => c.latex.includes('55')))], [true, false]);
+await wait(300); await last(); late = {'/api/sheets': 1200}; await p.evaluate(() => { sheet.fresh(); }); await wait(500); await p.keyboard.type('66+f'); await at('Sheet 2'); late = {};
+is('what is typed while a new sheet is made', [has('Sheet 1', '66+f'), await p.evaluate(() => sheet.cells.some(c => c.latex.includes('66')))], [true, false]);
 is('no conflict', codes.filter(c => c !== 200), []); await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS'); process.exit(+!!bad);

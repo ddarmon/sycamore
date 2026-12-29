@@ -575,7 +575,9 @@ async function write() {
     return true;
   } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); if (e instanceof TypeError) again(); return false; }
 }
-const leave = async () => await save() || confirm(`${$('#status').textContent}\n\nLeave this sheet and lose the unsaved changes?`);
+async function leave() {                             // true when everything is saved, 'lose' when the changes may be lost, false to stay
+  for (;;) { if (!await save()) return confirm(`${$('#status').textContent}\n\nLeave this sheet and lose the unsaved changes?`) && 'lose'; sync(); if (!dirty) return true; }      // keys can come while it is being saved
+}
 // A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
 const short = n => n.slice(n.lastIndexOf('/') + 1), within = n => n.slice(0, n.lastIndexOf('/') + 1);
 let where = '';                                     // the folder of such a sheet
@@ -617,11 +619,13 @@ function load(cs, n, st, m = {}, place = '') {
     if (name !== n || !cells.length) return; evaluate(); if (document.activeElement === $('#name')) return editing(cells[0].id); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
 }
 async function open(n) {
-  if (!await leave()) return stay();
+  const left = await leave();
+  if (!left) return stay();
   const r = await api('/api/open', {name: n}), j = await r.json();
   if (r.ok) {
     if (j.name === name && j.stamp === stampNow) return stay();                     // it is open already
     if (j.name !== n && decodeURIComponent(location.hash.slice(1)) === n) history.replaceState(null, '', '#' + encodeURIComponent(j.name));      // it was opened by its path: Back must not lead there
+    if (left !== 'lose' && !await leave()) return stay();                           // what was typed while this sheet was on its way
     return load(j.cells, j.name, j.stamp, j.meta, j.place);
   }
   if (!name) await library(); else stay();
@@ -706,7 +710,7 @@ addEventListener('hashchange', () => { const want = decodeURIComponent(location.
 addEventListener('popstate', () => { if (!location.hash && name) library(); });
 addEventListener('focus', () => { if (!name) refresh(); });
 
-async function fresh() { if (!await leave()) return; const have = await list(); let k = 1; while (have.includes(`Sheet ${k}`)) k++; load([], `Sheet ${k}`, ''); }
+async function fresh() { const left = await leave(); if (!left) return; const have = await list(); let k = 1; while (have.includes(`Sheet ${k}`)) k++; if (left !== 'lose' && !await leave()) return; load([], `Sheet ${k}`, ''); }
 
 for (const [title, latex, face] of palette) {
   const b = document.createElement('button');

@@ -40,8 +40,8 @@ extension App {
         let first = away.appendingPathComponent("50% of β, #1.sycamore"), second = inside.appendingPathComponent("In the folder.sycamore"), third = away.appendingPathComponent("v1.2.sycamore")
         ok("a double-click starts Sycamore with that sheet", await shows("50% of β, #1"), await get("[window.sheet?.name, document.querySelector('#status').textContent]")); ok("its name is on the window", window.title == "50% of β, #1", window.title)
         try? await Task.sleep(nanoseconds: 500_000_000)
-        await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("11+x")          // not saved yet when the next sheet is opened
-        application(NSApp, open: [second]); ok("another one while it runs", await shows("In the folder"), await get("sheet.name")); ok("the first was saved where it is", has(first, "11+x"))
+        await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("11+x"); _ = await until("sheet.cells.some(c => sheet.view.get(c.id).field?.value === '11+x')")          // not saved yet when the next sheet is opened
+        application(NSApp, open: [second]); ok("another one while it runs", await shows("In the folder"), await get("sheet.name")); ok("the first was saved where it is", has(first, "11+x"), (try? String(contentsOf: first, encoding: .utf8)) ?? "no file")
         ok("a sheet in the folder goes by its name", await get("sheet.name") == "\"In the folder\"", await get("sheet.name"))
         application(NSApp, open: [third, first]); ok("the first of several", await shows("v1.2"), await get("sheet.name")); try? await Task.sleep(nanoseconds: 700_000_000)
         ok("and it says so", window.attachedSheet != nil); window.attachedSheet.map { window.endSheet($0) }; try? await Task.sleep(nanoseconds: 600_000_000)
@@ -92,8 +92,9 @@ extension App {
         ok("Command B makes the next letter bold", await get(l(1)).contains("mathbf{w"), await get(l(1))); ok("and only that one", await get("sheet.cells.length === 2") == "true")
         let before = await get(l(1)); await type("+a"); let typed = await get(l(1)); await key("z", 6, .command); let undone = await get(l(1))
         ok("Command Z undoes", typed != before && undone != typed, undone)
-        await key("a", 0, .command); await key("c", 8, .command); await key("\r", 36); await key("v", 9, .command); try? await Task.sleep(nanoseconds: 300_000_000)
-        ok("a formula can be copied and pasted", await get(l(2)).contains("mathbf{w"), await get(l(2)))
+        let clips = board.changeCount; await key("a", 0, .command); await key("c", 8, .command); for _ in 0..<100 where board.changeCount == clips { try? await Task.sleep(nanoseconds: 100_000_000) }
+        await key("\r", 36); _ = await until("sheet.cells.length > 2"); await key("v", 9, .command)
+        ok("a formula can be copied and pasted", await until(l(2) + ".includes('mathbf{w')"), await get(l(2)))
         board.clearContents(); board.writeObjects(held.map { x in let i = NSPasteboardItem(); x.forEach { i.setData($0.1, forType: $0.0) }; return i })
         await key("\u{1b}", 53); await key("\u{7f}", 51); try? await Task.sleep(nanoseconds: 300_000_000)
         ok("Backspace in command mode stays on the sheet", await get("document.body.dataset.page") == "\"sheet\"")
@@ -114,7 +115,7 @@ extension App {
             for _ in 0..<200 where server == nil || server!.processIdentifier == old || !server!.isRunning { try? await Task.sleep(nanoseconds: 100_000_000) }
             ok("a server that crashes is started again", server != nil && server!.processIdentifier != old && server!.isRunning)
         } else { ok("the app started the server", false) }
-        ok("and the page goes on with it", await until("!/not running|Working/.test(document.querySelector('#status').textContent)", 40), await get("document.querySelector('#status').textContent"))
+        ok("and the page goes on with it", await until("!/not running|Working/.test(document.querySelector('#status').textContent)", 40), await get("[document.querySelector('#status').textContent, sheet.cells.map(c => [c.latex, sheet.view.get(c.id).res?.parts?.length ?? null])]"))
         if let to = env["SYCAMORE_PICTURES"] {
             let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: URL(fileURLWithPath: "\(to)/print.pdf")]); info.horizontalPagination = .fit
             let op = web.printOperation(with: info); op.view?.frame = web.bounds; op.showsPrintPanel = false; op.showsProgressPanel = false; op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
