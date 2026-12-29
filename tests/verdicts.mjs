@@ -1,7 +1,6 @@
 // Lines typed with the keyboard, and what the page must say about them. ⌘ is ⌘B. Then lines loaded as LaTeX, which must keep their brackets.
-import {createRequire} from 'module';
+import {launch} from './engine.mjs';
 const [,, dir, url] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
 const SHEETS = [
   ['⌘x_i ,⌘w in RR^d', '', 'S:=1/2 sum_i=1 ^n (y_i -⌘w^T ⌘x_i )^2', '=', 'grad_⌘w S=-sum_i=1 ^n (y_i -⌘w^T ⌘x_i )⌘x_i', 'true', 'grad_⌘w S=sum_i=1 ^n (y_i -⌘w^T ⌘x_i )⌘x_i', 'false', 'grad^2 _⌘w S=sum_i=1 ^n ⌘x_i ⌘x_i ^T', 'true',
    'p_i :=1/(1+e^(-⌘w^T⌘x_i ))', '', 'L:=-sum_i=1 ^n (y_i ln p_i +(1-y_i )ln(1-p_i ))', '=', 'grad_⌘w L=sum_i=1 ^n (p_i -y_i )⌘x_i', 'true', 'grad^2 _⌘w L=sum_i=1 ^n p_i (1-p_i )⌘x_i ⌘x_i ^T', 'true'],
@@ -9,9 +8,9 @@ const SHEETS = [
   ['⌘X in RR^(n×d) ', '', '⌘w in RR^d', '', '⌘y in RR^n', '', 'J:=||⌘y-⌘X⌘w||^2 +lambda ||⌘w||^2', '=', 'grad_⌘w J=2⌘X^T (⌘X⌘w-⌘y)+2lambda ⌘w', 'true', 'grad_⌘w J=2⌘X^T (⌘X⌘w-⌘y)+lambda ⌘w', 'false'],
 ];
 const LOADED = ['\\ln((a+b)c)', '\\operatorname{tr}((A+B)C)', '\\max((a+b)c,0)', '\\exp(-((x-m)^2+1)/2)', '\\sin(2(a+b)(c+d))', '\\ln(((a+b)c+d)e)'];
-const b = await chromium.launch({channel: 'chrome', headless: true}), p = await b.newPage({viewport: {width: 1100, height: 900}});
+const b = await launch(dir), p = await b.newPage({viewport: {width: 1100, height: 900}});
 let bad = 0, n = 0;
-await p.goto(url); await p.waitForSelector('math-field');
+await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field');
 for (const s of SHEETS) {
   const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id); await p.waitForTimeout(300);
   for (let i = 0; i < s.length; i += 2) { for (const ch of s[i]) await (ch === '⌘' ? p.keyboard.press('Meta+b') : p.keyboard.type(ch)); await p.keyboard.press('Enter'); await p.waitForTimeout(100); }

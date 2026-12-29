@@ -1,8 +1,7 @@
 // A line that takes too long, and a server that stops. Usage: node recover.mjs <playwright dir> <url> <out dir> <command that stops the server> <command that starts it>
-import {createRequire} from 'module'; import {execSync} from 'child_process';
+import {launch} from './engine.mjs'; import {execSync} from 'child_process';
 const [,, dir, url, out, stop, start] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
-const b = await chromium.launch({channel: 'chrome', headless: true});
+const b = await launch(dir);
 const p = await b.newPage({viewport: {width: 1100, height: 1000}}); p.setDefaultTimeout(6000); const errs = []; p.on('pageerror', e => errs.push(e.message)); const asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
 let bad = 0; const is = (name, ok, got = '') => { bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : JSON.stringify(got)); };
 const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : await p.keyboard.type(ch); };
@@ -10,7 +9,7 @@ const res = i => p.evaluate(i => { const r = sheet.view.get(sheet.cells[i]?.id)?
 const until = async (i, re, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (re.test(await res(i) || '')) return true; await p.waitForTimeout(100); } return false; };
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
-await p.goto(url); await p.waitForSelector('#sheet .cell'); await newSheet();
+await p.goto(url); await p.click('#new'); await p.waitForSelector('#sheet .cell'); await newSheet();
 await type('sum_k=1^2500 1/k^k'); await p.waitForTimeout(100);
 await p.evaluate(() => { sheet.view.get(sheet.cells[0].id).field.value = '\\int_0^1\\frac{\\ln\\left(1+x+\\sin x\\right)\\sqrt{x+e^{x}}}{x^3+\\cos x+2}\\,\\mathrm{d}x'; });
 await p.keyboard.press('Enter'); await type('1+1'); await p.keyboard.press('Enter');

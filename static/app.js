@@ -338,6 +338,8 @@ function commandKey(e) {
   if (acts[k]) { e.preventDefault(); e.stopPropagation(); acts[k](); }
 }
 document.addEventListener('keydown', e => {
+  if (e.key === 'Backspace' && !e.composedPath().some(x => x.isContentEditable || /^(INPUT|TEXTAREA|MATH-FIELD)$/.test(x.tagName))) e.preventDefault();      // some browsers go back a page
+  if (!name) return libraryKey(e);
   if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); dirty = true; save(); return; }
   if ($('#keys').open) return;
   const a = document.activeElement;
@@ -535,7 +537,7 @@ async function write() {
   try {
     const r = await api('/api/save', {name, cells, results, meta, stamp: stampNow}), j = await r.json();
     if (r.status === 409) {
-      name = `${name.slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`; stampNow = ''; $('#name').value = name; dirty = true;
+      name = `${name.slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`; stampNow = ''; $('#name').value = name; stay(); dirty = true;
       say('The file changed somewhere else, so this version is now saved as a copy.'); return write();
     }
     if (!r.ok) throw Error(j.error);
@@ -550,7 +552,7 @@ async function rename(n) {
   await save();
   const r = await api('/api/rename', {name, to: n}), j = await r.json();
   if (!r.ok) { $('#name').value = name; return say(j.error); }
-  name = n; $('#name').value = n; document.title = `${n} - Sycamore`; location.hash = encodeURIComponent(n); dirty = touched; await save(); list();
+  name = n; $('#name').value = n; document.title = `${n} - Sycamore`; history.replaceState(null, '', '#' + encodeURIComponent(n)); dirty = touched; await save(); list();
 }
 async function list() {
   const {sheets} = await (await api('/api/sheets')).json(), s = $('#open');
@@ -558,17 +560,76 @@ async function list() {
   return sheets;
 }
 function load(cs, n, st, m = {}) {
-  touched = false; meta = m; name = n; stampNow = st; $('#name').value = n; document.title = `${n} - Sycamore`; location.hash = encodeURIComponent(n);
+  touched = false; meta = m; name = n; stampNow = st; $('#name').value = n; document.title = `${n} - Sycamore`; location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
   view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false;
   anchor = last = null; gone.length = 0;
-  setTimeout(() => { evaluate(); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
+  setTimeout(() => { if (name !== n || !cells.length) return; evaluate(); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
 }
 async function open(n) {
-  if (!await leave()) { $('#open').value = ''; return; }
+  if (!await leave()) return stay();
   const r = await api('/api/open', {name: n}), j = await r.json();
-  r.ok ? load(j.cells, n, j.stamp, j.meta) : say(j.error);
+  if (r.ok) return load(j.cells, n, j.stamp, j.meta);
+  if (!name) await library(); else stay();
+  say(/No such file/.test(j.error) ? `There is no sheet called ${n}.` : j.error);
 }
+const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' + encodeURIComponent(name)); };
+
+// ---- the page with all sheets
+let items = [], order = JSON.parse(sessionStorage.order ?? '{"by":"opened","down":true}');
+async function library() {
+  if (name && !await leave()) return stay();
+  turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0;
+  document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
+  await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
+}
+async function refresh() {
+  try { items = (await (await api('/api/sheets')).json()).items; } catch { return say('The Sycamore server is not running.'); }
+  if (!name) rows();
+}
+function when(s) {
+  if (!s) return '';
+  const d = new Date(s * 1000), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), ago = Math.round((day(now) - day(d)) / 864e5), mins = Math.floor((now - d) / 6e4);
+  const at = d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+  if (mins < 1) return 'Just now';
+  if (mins < 60 && ago === 0) return `${mins} min ago`;
+  if (ago < 7) return `${ago <= 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', {weekday: 'long'})}, ${at}`;
+  return d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+}
+function rows() {
+  const q = $('#find').value.trim().toLowerCase(), {by, down} = order, names = new Intl.Collator('en', {numeric: true, sensitivity: 'base'}).compare;
+  const hits = items.filter(x => q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
+  hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(a.name, b.name) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(a.name, b.name));      // never opened: at the end, the latest first
+  const had = document.activeElement?.dataset?.name;
+  $('#library tbody').replaceChildren(...hits.map(x => {
+    const tr = document.createElement('tr'), about = x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
+    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(x.name)}</a><div class="about">${about}</div></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
+    tr.onclick = e => { if (!e.target.closest('a') && !getSelection().toString()) open(x.name); };
+    return tr;
+  }));
+  if (had) [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === had)?.focus({preventScroll: true});
+  for (const th of document.querySelectorAll('#library th')) th.ariaSort = th.dataset.by === by ? (down ? 'descending' : 'ascending') : 'none';
+  $('#library table').hidden = !hits.length; $('#none').hidden = !!hits.length;
+  $('#none').textContent = items.length ? 'No sheet has that in its name or its first words.' : 'There are no sheets yet. New sheet starts one.';
+}
+function libraryKey(e) {
+  if ($('#keys').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const links = [...document.querySelectorAll('#library tbody a')], at = links.indexOf(document.activeElement), finding = document.activeElement === $('#find');
+  const go = i => { e.preventDefault(); links[i] ? (links[i].focus(), links[i].closest('tr').scrollIntoView({block: 'nearest'})) : i < 0 && $('#find').focus(); };
+  if (e.key === 'ArrowDown' || e.key === 'j' && !finding) go(Math.min(at + 1, links.length - 1));
+  else if (e.key === 'ArrowUp' || e.key === 'k' && !finding) go(at - 1);
+  else if (finding && e.key === 'Enter') links[0]?.click();
+  else if (finding && e.key === 'Escape') { $('#find').value = ''; rows(); go(0); }
+  else if (!finding && (e.key === 'f' || e.key === '/')) { e.preventDefault(); $('#find').select(); }
+  else if (!finding && e.key === 'h') $('#keys').showModal();
+}
+$('#find').oninput = rows;
+for (const th of document.querySelectorAll('#library th')) th.onclick = () => { const by = th.dataset.by; order = {by, down: order.by === by ? !order.down : by !== 'name'}; sessionStorage.order = JSON.stringify(order); rows(); };
+$('#home').onclick = e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); library(); };
+addEventListener('hashchange', () => { const want = decodeURIComponent(location.hash.slice(1)); if (want !== name) want ? open(want) : library(); });
+addEventListener('popstate', () => { if (!location.hash && name) library(); });
+addEventListener('focus', () => { if (!name) refresh(); });
+
 async function fresh() { if (!await leave()) return; const have = await list(); let k = 1; while (have.includes(`Sheet ${k}`)) k++; load([], `Sheet ${k}`, ''); }
 
 for (const [title, latex, face] of palette) {
@@ -584,9 +645,9 @@ $('#update').onclick = async () => { if (await leave()) { dirty = false; locatio
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
 $('#name').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); command(last); } };
 $('#name').onchange = e => rename(e.target.value.trim());
-document.addEventListener('keydown', e => { if (e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 't')) { e.preventDefault(); e.stopPropagation(); focus(add(e.key === 'm' ? 'math' : 'text').id); } }, true);
+document.addEventListener('keydown', e => { if (name && e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 't')) { e.preventDefault(); e.stopPropagation(); focus(add(e.key === 'm' ? 'math' : 'text').id); } }, true);
 addEventListener('beforeunload', e => { if (dirty) { save(); e.preventDefault(); } });
 
 const have = await list(), want = decodeURIComponent(location.hash.slice(1));
-window.sheet = {get cells() { return cells; }, view, focus, command, get mode() { return mode; }, get last() { return last; }};
-have.includes(want) ? open(want) : have.length ? open(have[0]) : fresh();
+window.sheet = {save, library, fresh, evaluate, get name() { return name; }, get cells() { return cells; }, view, focus, command, get mode() { return mode; }, get last() { return last; }};
+have.includes(want) ? open(want) : library();

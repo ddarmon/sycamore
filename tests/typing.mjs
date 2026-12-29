@@ -1,9 +1,8 @@
-// What naturally typed lines turn into, with no arrow keys. Usage: node typing.mjs <playwright dir> <url> [pattern]
-import {createRequire} from 'module';
-const [,, dir, url, only] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
+// What naturally typed lines turn into, with no arrow keys. Usage: node typing.mjs <playwright dir> <url> [pattern, or a part such as 2/3]
+import {launch} from './engine.mjs';
+const [,, dir, url, only] = process.argv, part = only?.match(/^(\d)\/(\d)$/);      // 2/3 is the second of three parts
 // left: the keys. right: the formula. \left, \right, thin spaces, and braces around one symbol do not matter
-const lines = String.raw`
+const all = String.raw`
 ⌘x_i in RR^d => \mathbf{x}_i\in\mathbb{R}^d
 sum_i=1^n y_i⌘x_i => \sum_{i=1}^ny_i\mathbf{x}_i
 sum_i=1^n y_i ⌘x_i => \sum_{i=1}^ny_i\mathbf{x}_i
@@ -486,13 +485,13 @@ solve(x+y=3,x-y=1,x,y) => \operatorname{solve}(x+y=3,x-y=1,x,y)
 ||⌘w||_2^2 => \left|\left|\mathbf{w}\right|\right|_2^2
 ||⌘A||_F => \left|\left|\mathbf{A}\right|\right|_F
 partial l/partial sigma^2 => \frac{\partial l}{\partial\sigma^2}
-`.trim().split('\n').map(x => x.split(' => ')).filter(x => !only || x[0].includes(only));
+`.trim().split('\n').map(x => x.split(' => ')), lines = all.filter((x, i) => part ? i % +part[2] === part[1] - 1 : !only || x[0].includes(only));
 const drop = new Set(['\\left', '\\right', '\\,', '\\Bigr', '\\mathrm']), rename = {'\\lbrack': '[', '\\rbrack': ']', '\\ast': '*', '\\ge': '\\geq', '\\le': '\\leq', '\\lvert': '|', '\\rvert': '|', '\\lbrace': '\\{', '\\rbrace': '\\}'};
 const letterwise = s => { for (let i; (i = s.search(/\\(mathbf|boldsymbol|bm)\{/)) >= 0;) { let j = s.indexOf('{', i), k = j, d = 0; do d += s[k] === '{' ? 1 : s[k] === '}' ? -1 : 0; while (d && ++k); s = s.slice(0, i) + s.slice(j + 1, k).replace(/\\[a-zA-Z]+|[a-zA-Z]/g, (x, at, all) => /[\^_]\{?$/.test(all.slice(0, at)) ? x : x[0] === '\\' && x !== '\\mu' ? x : `\\B${x.replace('\\', '')}${/^[a-z]/i.test(all[at + x.length] ?? '') ? ' ' : ''}`) + s.slice(k + 1); } return s; };      // MathLive writes bold W next to bold x as one bold Wx
 const plain = s => { let t = (letterwise(s.replace(/\\operatorname\{\\mathrm\{([^}]*)\}\}/g, '\\operatorname{$1}').replace(/\\mathrm\{(\w\w+)\}/g, '$1')).match(/\\[a-zA-Z]+|\\.|\S/g) || []).filter(x => !drop.has(x)).map(x => rename[x] ?? x), n; do { n = t.length; t = t.flatMap((x, i) => x === '{' && t[i + 2] === '}' || x === '}' && t[i - 2] === '{' ? [] : [x]); } while (t.length < n); return t.join(' '); };
-const b = await chromium.launch({channel: 'chrome', headless: true}), p = await b.newPage({viewport: {width: 1300, height: 900}}), errs = [];
+const b = await launch(dir), p = await b.newPage({viewport: {width: 1300, height: 900}}), errs = [];
 p.setDefaultTimeout(4000); p.on('pageerror', e => errs.push(e.message));
-await p.goto(url); await p.waitForSelector('math-field'); await p.click('#new'); await p.waitForTimeout(500);
+await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); await p.click('#new'); await p.waitForTimeout(500);
 await p.route('**/api/evaluate', r => r.abort());        // only the typing is tested here
 let bad = 0;
 for (const [keys, want] of lines) {
@@ -501,7 +500,7 @@ for (const [keys, want] of lines) {
   const got = await p.evaluate(() => { const c = sheet.cells.filter(c => c.type === 'math').at(-2); return c && sheet.view.get(c.id).field.value; });
   if (want === '*' ? /placeholder/.test(got) : plain(got) !== plain(want)) { bad++; console.log(`FAIL ${keys}\n     got  ${got}\n     want ${want}`); } else if (want === '*') console.log(`note ${keys}  gives  ${got}`);
 }
-const inHelp = await p.evaluate(() => [...document.querySelectorAll('#keys code')].map(c => c.textContent.replace(/⌘B/g, '⌘'))), known = new Set(lines.map(l => l[0]));
-if (!only) for (const h of inHelp) if (!known.has(h)) { bad++; console.log(`FAIL Help shows ${h}, which is not one of these lines`); }
+const inHelp = await p.evaluate(() => [...document.querySelectorAll('#keys code')].map(c => c.textContent.replace(/⌘B/g, '⌘'))), known = new Set(all.map(l => l[0]));
+if (!only || part?.[1] === '1') for (const h of inHelp) if (!known.has(h)) { bad++; console.log(`FAIL Help shows ${h}, which is not one of these lines`); }
 if (errs.length) { bad++; console.log('page errors:', errs); }
 await b.close(); console.log(bad ? `${bad} of ${lines.length} FAILED` : `ALL ${lines.length} PASS`);

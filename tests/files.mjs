@@ -1,14 +1,13 @@
 // Files, names, and typing details in the real page. Usage: node files.mjs <playwright dir> <url> <out dir> <sheets folder>
-import {createRequire} from 'module';
+import {launch} from './engine.mjs';
 import {readFileSync, writeFileSync, existsSync, readdirSync, statSync, rmSync} from 'fs';
 const [,, dir, url, out, folder] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
 const nb = {cells: [
   {cell_type: 'markdown', id: 'm1', metadata: {tags: ['keep']}, attachments: {'a.png': {'image/png': 'AAAA'}}, source: ['# From R\n', 'text']},
   {cell_type: 'code', id: 'k1', metadata: {tags: ['x']}, execution_count: 3, outputs: [], source: 'summary(cars)'}],
   metadata: {kernelspec: {display_name: 'R', language: 'R', name: 'ir'}, custom: 1}, nbformat: 4, nbformat_minor: 5};
 writeFileSync(folder + '/Foreign.ipynb', JSON.stringify(nb));
-const b = await chromium.launch({channel: 'chrome', headless: true});
+const b = await launch(dir);
 const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000);
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !m.text().includes('400') && errs.push(m.text()));
 let asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
@@ -19,7 +18,7 @@ const src = () => p.evaluate(() => sheet.cells.map(c => { const f = sheet.view.g
 const read = n => JSON.parse(readFileSync(`${folder}/${n}.ipynb`));
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
-await p.goto(url); await p.waitForSelector('#sheet .cell'); await settle(500);
+await p.goto(url); await p.click('#new'); await p.waitForSelector('#sheet .cell'); await settle(500);
 const before = statSync(folder + '/Foreign.ipynb').mtimeMs;
 await p.selectOption('#open', 'Foreign'); await settle(1800);
 is('opening a notebook does not write it', statSync(folder + '/Foreign.ipynb').mtimeMs, before);

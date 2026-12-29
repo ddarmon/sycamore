@@ -5,11 +5,13 @@ import os
 import re
 import secrets
 import select
+import signal
 import subprocess
 import sys
 import threading
 import time
 import traceback
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .codegen import compile_sheet
@@ -129,6 +131,65 @@ def sheet_path(name):
     return SHEETS / f"{name}.ipynb"
 
 
+class Library:
+    """What the page with all sheets shows. A save replaces the file, so the file system does not know when a sheet was
+    created: that is written into the sheet. When each one was last opened is in .sycamore.json next to them."""
+    def __init__(self):
+        self.lock, self.known = threading.Lock(), {}
+
+    def about(self, p):
+        """(when it was created, its first words, its first formulas)"""
+        st = p.stat()
+        if (hit := self.known.get(p.name)) and hit[0] == (st.st_mtime_ns, st.st_size):
+            return hit[1]
+        created, words, tex = min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime)), "", []
+        try:
+            nb = json.loads(p.read_text())
+            cells = from_notebook(nb)
+            prose = [c["text"] for c in cells if c["type"] == "text"]
+            blocks = [b.strip() for t in prose for b in re.split(r"\n\s*\n", re.sub(r"(?m)^#+ .*$", "\n", t)) if b.strip()]
+            words = (blocks or [re.sub(r"^#+ ", "", t.strip()) for t in prose] or [""])[0][:400]
+            tex = [c["latex"] for c in cells if c["type"] == "math" and c["latex"].strip()][:3]
+            created = datetime.fromisoformat(nb["metadata"]["sycamore"]["created"]).timestamp()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass                                    # made elsewhere, or before December 29, 2026
+        self.known[p.name] = (st.st_mtime_ns, st.st_size), (created, words, tex)
+        return created, words, tex
+
+    def opened(self):
+        try:
+            got = json.loads((SHEETS / ".sycamore.json").read_text())["opened"]
+            return {k: float(v) for k, v in got.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def touch(self, name, was=None):
+        """name is open now, or it is the new name of was."""
+        try:
+            with self.lock:
+                got = self.opened()
+                got[name] = got.pop(was, None) or time.time() if was else time.time()
+                tmp = SHEETS / ".sycamore.tmp"
+                tmp.write_text(json.dumps({"opened": {k: v for k, v in got.items() if (SHEETS / f"{k}.ipynb").exists()}}, indent=1, ensure_ascii=False))
+                os.replace(tmp, SHEETS / ".sycamore.json")
+        except OSError:                             # no reason to refuse the sheet
+            pass
+
+    def items(self):
+        SHEETS.mkdir(exist_ok=True, parents=True)
+        opened, out = self.opened(), []
+        for p in SHEETS.glob("*.ipynb"):
+            try:
+                created, words, tex = self.about(p)
+                out.append(dict(name=p.stem, modified=p.stat().st_mtime, created=created, opened=opened.get(p.stem), words=words, tex=tex))
+            except OSError:                         # renamed or deleted a moment ago
+                pass
+        return sorted(out, key=lambda x: (-x["modified"], x["name"]))
+
+
+LIBRARY = Library()
+
+
 def stamp(p):
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else ""
 
@@ -194,14 +255,8 @@ class Handler(BaseHTTPRequestHandler):
             self.head(200, TYPES[".html"])
             return self.wfile.write((STATIC / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("%VERSION%", VERSION).encode())
         if path == "/api/sheets":
-            SHEETS.mkdir(exist_ok=True, parents=True)
-            def age(p):
-                try:
-                    return -p.stat().st_mtime
-                except OSError:                     # renamed or deleted a moment ago
-                    return 1
-            fs = [p for a, p in sorted((age(p), p) for p in SHEETS.glob("*.ipynb")) if a != 1]
-            return self.send({"sheets": [f.stem for f in fs], "folder": str(SHEETS)})
+            items = LIBRARY.items()
+            return self.send({"sheets": [x["name"] for x in items], "items": items, "folder": str(SHEETS)})
         f = (STATIC / path.lstrip("/")).resolve()
         if STATIC in f.parents and f.is_file() and f.suffix in TYPES:
             self.head(200, TYPES[f.suffix])
@@ -217,6 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/open":
                 p = sheet_path(b["name"])
                 nb = json.loads(p.read_text())
+                LIBRARY.touch(b["name"])
                 return self.send({"cells": from_notebook(nb), "meta": nb.get("metadata", {}), "stamp": stamp(p)})
             if self.path == "/api/rename":
                 p, q = sheet_path(b["name"]), sheet_path(b["to"])
@@ -224,6 +280,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(f"There is already a sheet called {b['to']}.")
                 if p.exists():
                     os.rename(p, q)
+                    LIBRARY.touch(b["to"], b["name"])
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])
@@ -232,8 +289,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"conflict": True}, 409)
                 SHEETS.mkdir(exist_ok=True, parents=True)
                 tmp = p.with_suffix(".tmp")
-                tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta")), indent=1, ensure_ascii=False))
+                new = not p.exists()
+                created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
+                tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
                 os.replace(tmp, p)
+                if new:
+                    LIBRARY.touch(b["name"])
                 return self.send({"stamp": stamp(p)})
             if self.path == "/api/eval":
                 def emit(*rs):
@@ -260,6 +321,13 @@ def main():
         srv = Server(("127.0.0.1", PORT), Handler)
     except OSError:
         sys.exit(f"Port {PORT} is in use. Sycamore may already be running at http://127.0.0.1:{PORT}/")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())        # so that a calculation under way is stopped too
+    if parent := int(os.environ.get("SYCAMORE_PARENT", "0")):   # started by Sycamore.app: do not outlive it, even if it crashes
+        def watch():
+            while os.getppid() == parent:
+                time.sleep(1)
+            os.kill(os.getpid(), signal.SIGTERM)
+        threading.Thread(target=watch, daemon=True).start()
     print(f"Sycamore: http://127.0.0.1:{PORT}/   (Ctrl+C to stop)\nsheets:   {SHEETS}", flush=True)
     try:
         srv.serve_forever()

@@ -1,8 +1,7 @@
 // Jupyter-style keys, checked in the real page. Usage: node keys.mjs <playwright dir> <url> <out dir>
-import {createRequire} from 'module';
+import {launch} from './engine.mjs';
 const [,, dir, url, out] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
-const b = await chromium.launch({channel: 'chrome', headless: true});
+const b = await launch(dir);
 const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000);
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
 let bad = 0;
@@ -14,7 +13,7 @@ const at = () => p.evaluate(() => [sheet.mode, sheet.cells.findIndex(c => c.id =
 const res = i => p.evaluate(i => sheet.view.get(sheet.cells[i].id).res?.parts.map(p => p.error || p.tex || p.kind), i);
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
-await p.goto(url); await p.waitForSelector('math-field'); await newSheet();
+await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); await newSheet();
 is('a new sheet starts in edit mode', await at(), ['edit', 0]);
 await type('x+1'); await k('Enter'); await type('y'); await k('Escape'); is('Esc', await at(), ['command', 1]);
 await newSheet(); await type('(a + b)'); await k('Enter'); await type('e^x + y'); await k('Enter'); await type('f(y, x in [0, 1])'); is('Space stays inside brackets and leaves an exponent', await src(), ['\\left(a+b\\right)', 'e^{x}+y', 'f\\left(y,x\\in\\left\\lbrack0,1\\right\\rbrack\\right)']);

@@ -1,0 +1,95 @@
+// Compiled instead of window.swift for tests/app.sh: a window off the screen that takes key events without being in front, and a script of them.
+import Cocoa
+import WebKit
+
+var page: App { NSApp.delegate as! App }
+
+class Hidden: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r }
+}
+
+class Application: NSApplication {      // menu commands without a target go to the hidden window, as they go to the window in front
+    override func sendAction(_ a: Selector, to t: Any?, from s: Any?) -> Bool { t == nil ? page.window.firstResponder?.tryToPerform(a, with: s) ?? false : super.sendAction(a, to: t, from: s) }
+    override func target(forAction a: Selector, to t: Any?, from s: Any?) -> Any? { t ?? page.window.firstResponder }
+}
+
+extension App {
+    func makeWindow(_ r: NSRect) -> NSWindow { Hidden(contentRect: r.offsetBy(dx: -9000, dy: -9000), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false) }
+    func present() {
+        NSApp.setActivationPolicy(.accessory)
+        window.orderFrontRegardless()
+        window.makeFirstResponder(web)
+        Task { @MainActor in await self.script() }
+    }
+
+    func key(_ s: String, _ code: UInt16 = 0, _ f: NSEvent.ModifierFlags = []) async {
+        for t in [NSEvent.EventType.keyDown, .keyUp] {
+            let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
+            if t == .keyDown, f.contains(.command) { if !window.performKeyEquivalent(with: e) { _ = NSApp.mainMenu!.performKeyEquivalent(with: e) } } else { window.sendEvent(e) }
+        }
+        try? await Task.sleep(nanoseconds: 35_000_000)
+    }
+    func type(_ s: String) async {
+        let codes: [Character: UInt16] = ["a": 0, "b": 11, "x": 7, "w": 13, "/": 44, "1": 18, "2": 19, "+": 24, "=": 24, "^": 22, " ": 49, "X": 7, "T": 17, "_": 27, "i": 34, "d": 2]
+        for c in s { await key(String(c), codes[c] ?? 0, c.isUppercase || "+^_".contains(c) ? .shift : []) }
+    }
+    func get(_ s: String) async -> String { ((try? await web.callAsyncJavaScript("return JSON.stringify(await (\(s)))", arguments: [:], in: nil, contentWorld: .page)) as? String) ?? "nil" }
+    func until(_ s: String, _ seconds: Double = 12) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { if await get(s) == "true" { return true }; try? await Task.sleep(nanoseconds: 60_000_000) }
+        return false
+    }
+    func picture(_ name: String) async {
+        guard let to = env["SYCAMORE_PICTURES"], let i = try? await web.takeSnapshot(configuration: nil), let t = i.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) else { return }
+        try? p.write(to: URL(fileURLWithPath: "\(to)/\(name).png"))
+    }
+
+    func script() async {
+        var bad = 0
+        let board = NSPasteboard.general, held = (board.pasteboardItems ?? []).map { i in i.types.compactMap { t in i.data(forType: t).map { (t, $0) } } }      // the whole clipboard, to put it back
+        func ok(_ n: String, _ good: Bool, _ got: String = "") { bad += good ? 0 : 1; print(good ? "ok  " : "FAIL", n, good ? "" : got); fflush(stdout) }
+        ok("the server starts and the list appears", await until("document.body.dataset.page === 'library'", 25)); _ = await until("document.querySelectorAll('#library tbody a').length > 0", 3)
+        await picture("list")
+        ok("the window has the name of the page", window.title == "Sycamore", window.title)
+        await key("n", 45, .command)
+        ok("Command N makes a sheet", await until("sheet.name === 'Sheet 1' && document.activeElement?.tagName === 'MATH-FIELD'"), await get("[sheet.name, document.activeElement?.tagName]"))
+        let line = "sheet.view.get(sheet.cells[%].id).field.value"
+        func l(_ i: Int) -> String { line.replacingOccurrences(of: "%", with: "\(i)") }
+        await type("1/2+x"); await key("\r", 36)
+        let half = await get(l(0)); ok("a fraction as it is typed", ["\"\\\\frac{1}{2}+x\"", "\"\\\\frac12+x\""].contains(half), half)
+        ok("and its value", await until("sheet.view.get(sheet.cells[0].id).res?.parts?.[0]?.tex?.length > 0"), await get("sheet.view.get(sheet.cells[0].id).res"))
+        await key("b", 11, .command); await type("w"); await type("^T "); await key("b", 11, .command); await type("x")
+        ok("Command B makes the next letter bold", await get(l(1)).contains("mathbf{w"), await get(l(1))); ok("and only that one", await get("sheet.cells.length === 2") == "true")
+        let before = await get(l(1)); await type("+a"); let typed = await get(l(1)); await key("z", 6, .command); let undone = await get(l(1))
+        ok("Command Z undoes", typed != before && undone != typed, undone)
+        await key("a", 0, .command); await key("c", 8, .command); await key("\r", 36); await key("v", 9, .command); try? await Task.sleep(nanoseconds: 300_000_000)
+        ok("a formula can be copied and pasted", await get(l(2)).contains("mathbf{w"), await get(l(2)))
+        board.clearContents(); board.writeObjects(held.map { x in let i = NSPasteboardItem(); x.forEach { i.setData($0.1, forType: $0.0) }; return i })
+        await key("\u{1b}", 53); await key("\u{7f}", 51); try? await Task.sleep(nanoseconds: 300_000_000)
+        ok("Backspace in command mode stays on the sheet", await get("document.body.dataset.page") == "\"sheet\"")
+        await type("b"); await key("\r", 36); await type("(a+b)^2=a^2+b^2"); await key("\r", 36, .control)
+        ok("a claim gets its verdict", await until("[...document.querySelectorAll('.check')].some(x => x.textContent.includes('Not always true'))"), await get("[...document.querySelectorAll('.check')].map(x => x.textContent)"))
+        await picture("sheet")
+        await type("b"); await key("\r", 36); await key("l", 37, .command); try? await Task.sleep(nanoseconds: 600_000_000)
+        func inside(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(inside) }
+        let asks = window.attachedSheet.map { inside($0.contentView!) } ?? []; ok("Command L asks for a number", !asks.isEmpty)
+        (asks.first { ($0 as? NSTextField)?.isEditable == true } as? NSTextField)?.stringValue = "1"; (asks.first { ($0 as? NSButton)?.title == "OK" } as? NSButton)?.performClick(nil); try? await Task.sleep(nanoseconds: 600_000_000)
+        ok("and inserts that result", await get("sheet.cells.some(c => sheet.view.get(c.id).field.value.includes('htmlData{ref='))") == "true", await get("sheet.cells.map(c => c.latex)")); await key("\u{1b}", 53)
+        let z = web.pageZoom; larger(); ok("Larger", web.pageZoom > z); actual()
+        await key("o", 31, .command); ok("Command O goes back to the list", await until("document.body.dataset.page === 'library' && document.querySelector('#library tbody a')?.dataset.name === 'Sheet 1'"), await get("document.body.dataset.page"))
+        await key("\r", 36); ok("Return opens the last sheet", await until("sheet.name === 'Sheet 1' && sheet.cells.length > 3"), await get("[sheet.name, sheet.cells.length]")); ok("its name is on the window", window.title == "Sheet 1", window.title)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        if let p = server { let old = p.processIdentifier; started = .distantPast; kill(old, SIGKILL); try? await Task.sleep(nanoseconds: 1_500_000_000); ok("a server that crashes is started again", server != nil && server!.processIdentifier != old && server!.isRunning) } else { ok("the app started the server", false) }
+        let goes = await get("sheet.evaluate().then(() => document.querySelector('#status').textContent)"); ok("and the page goes on with it", goes != "nil" && !goes.contains("not running"), goes)
+        if let to = env["SYCAMORE_PICTURES"] {
+            let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: URL(fileURLWithPath: "\(to)/print.pdf")]); info.horizontalPagination = .fit
+            let op = web.printOperation(with: info); op.view?.frame = web.bounds; op.showsPrintPanel = false; op.showsProgressPanel = false; op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        }
+        await key("\u{1b}", 53); await type("b"); await key("\r", 36); await type("77+x")                 // not run and not saved yet: quitting must save it
+        print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); print("server \(server?.processIdentifier ?? 0)"); fflush(stdout)
+        NSApp.terminate(nil)
+    }
+}

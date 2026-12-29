@@ -1,13 +1,13 @@
 // Random keys and clicks for 40 seconds, then: is the page intact, and is the file on disk what the page shows?
 // Usage: node monkey.mjs <playwright dir> <url> <sheets folder> <seed>
-import {createRequire} from 'module'; import {readFileSync} from 'fs';
-const [,, dir, url, folder, seed] = process.argv; const {chromium} = createRequire(dir + '/')('playwright-core');
+import {launch} from './engine.mjs'; import {readFileSync} from 'fs';
+const [,, dir, url, folder, seed] = process.argv;
 let s = +seed * 7919 + 1; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n, pick = a => a[rnd(a.length)];
-const b = await chromium.launch({channel: 'chrome', headless: true}); const p = await b.newPage({viewport: {width: 1100, height: 900}}); p.setDefaultTimeout(5000);
+const b = await launch(dir); const p = await b.newPage({viewport: {width: 1100, height: 900}}); p.setDefaultTimeout(5000);
 const errs = []; p.on('pageerror', e => errs.push((e.stack || e.message).slice(0, 900))); p.on('console', m => m.type() === 'error' && errs.push('console: ' + m.text().slice(0, 200))); p.on('dialog', d => d.type() === 'prompt' ? d.accept(String(1 + rnd(5))) : d.dismiss());
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
-await p.goto(url); await p.waitForSelector('#sheet .cell'); await newSheet();
+await p.goto(url); await p.click('#new'); await p.waitForSelector('#sheet .cell'); await newSheet();
 const words = ['x', 'a+b', 'beta_1', '1/2', 'x^2', 'sum_i=1^n x_i', ':=', '=', 'f(x):=x^2', 'E[X]', 'X sim N(0,1)', 'int0', 'sqrt', ' in RR', '(', ')', ',', ';', 'solve(', 'matrix', '+', '-', '*', '\\', '[', '|'];
 const keys = ['Enter', 'Enter', 'Escape', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'Tab', 'Shift+Enter', 'Control+Enter', 'Alt+Enter', 'Meta+b', 'Meta+z', 'Shift+ArrowLeft', 'Shift+ArrowUp', 'Space'];
 const cmds = ['a', 'b', 'x', 'c', 'v', 'Shift+V', 'z', 'd', 'd', 'm', 'y', '1', '2', 'j', 'k', 'Shift+J', 'Shift+K', 's', 'Enter'];

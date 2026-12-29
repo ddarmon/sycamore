@@ -1,11 +1,10 @@
 // Types into the real page with real key presses. Usage: node browser.mjs <playwright dir> <url> <out dir>
-import {createRequire} from 'module';
+import {launch} from './engine.mjs';
 const [,, dir, url, out] = process.argv;
-const {chromium} = createRequire(dir + '/')('playwright-core');
-const b = await chromium.launch({channel: 'chrome', headless: true});
+const b = await launch(dir);
 const p = await b.newPage({viewport: {width: 1100, height: 1500}});
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
-await p.goto(url); await p.waitForSelector('math-field'); await p.waitForTimeout(700);
+await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); await p.waitForTimeout(700);
 const type = async s => { for (const ch of s) { if (ch === '→') await p.keyboard.press('ArrowRight'); else if (ch === '⏎') { await p.keyboard.press('Enter'); await p.waitForTimeout(120); } else if (ch === '⌘') await p.keyboard.press('Meta+b'); else await p.keyboard.type(ch); } };
 await type('a/b→+c/d⏎');
 await type('beta_1→:=9/10⏎');

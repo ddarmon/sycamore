@@ -5,8 +5,9 @@
 <title>Sycamore</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="stylesheet" href="/vendor/mathlive-fonts.css"><link rel="stylesheet" href="/vendor/mathlive-static.css"><link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body data-page="library">
 <header>
+  <a id="home" href="#" title="All sheets"><img src="/icon.svg" alt="" width="24" height="24"><span class="in-sheet">Sheets</span><b class="in-library">Sycamore</b></a>
   <input id="name" aria-label="Sheet name" spellcheck="false">
   <select id="open" aria-label="Open a sheet"></select>
   <button id="new">New sheet</button>
@@ -57,7 +58,15 @@
 <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>K</kbd> <kbd>J</kbd></td><td>move. With <kbd>⇧</kbd>, select several cells</td></tr>
 <tr><td><kbd>M</kbd> <kbd>Y</kbd></td><td>change to text, to math. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> make a heading</td></tr>
 <tr><td><kbd>S</kbd> <kbd>H</kbd></td><td>save, show this help</td></tr></table>
+<h3>The list of sheets</h3><table>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Return</kbd></td><td>choose and open. The sheet you opened last comes first</td></tr>
+<tr><td><kbd>F</kbd></td><td>find a sheet by its name or its first words</td></tr></table>
 </dialog>
+<main id="library">
+  <input id="find" type="search" placeholder="Find a sheet" aria-label="Find a sheet" spellcheck="false" autocomplete="off">
+  <table><thead><tr><th data-by="name"><button>Name</button></th><th data-by="opened"><button>Last opened</button></th><th data-by="modified"><button>Modified</button></th><th data-by="created"><button>Created</button></th></tr></thead><tbody></tbody></table>
+  <p id="none" hidden></p>
+</main>
 <main id="sheet"></main>
 <script type="module" src="/app.js"></script>
 </body></html>
