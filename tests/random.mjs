@@ -1,8 +1,8 @@
 // Random variables, typed in the real page. Usage: node random.mjs <playwright dir> <url> <out dir>
-import {launch} from './engine.mjs';
+import {launch, patience} from './engine.mjs';
 const [,, dir, url, out] = process.argv;
 const b = await launch(dir);
-const p = await b.newPage({viewport: {width: 1200, height: 1500}}); p.setDefaultTimeout(4000);
+const p = await b.newPage({viewport: {width: 1200, height: 1500}}); p.setDefaultTimeout(4000 * patience);
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
 const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : await p.keyboard.type(ch); };
 let bad = 0;

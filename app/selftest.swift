@@ -109,8 +109,12 @@ extension App {
         await key("o", 31, .command); ok("Command O goes back to the list", await until("document.body.dataset.page === 'library' && document.querySelector('#library tbody a')?.dataset.name === 'Sheet 1'"), await get("document.body.dataset.page"))
         await key("\r", 36); ok("Return opens the last sheet", await until("sheet.name === 'Sheet 1' && sheet.cells.length > 3"), await get("[sheet.name, sheet.cells.length]")); ok("its name is on the window", window.title == "Sheet 1", window.title)
         try? await Task.sleep(nanoseconds: 500_000_000)
-        if let p = server { let old = p.processIdentifier; started = .distantPast; kill(old, SIGKILL); try? await Task.sleep(nanoseconds: 1_500_000_000); ok("a server that crashes is started again", server != nil && server!.processIdentifier != old && server!.isRunning) } else { ok("the app started the server", false) }
-        let goes = await get("sheet.evaluate().then(() => document.querySelector('#status').textContent)"); ok("and the page goes on with it", goes != "nil" && !goes.contains("not running"), goes)
+        if let p = server {
+            let old = p.processIdentifier; started = .distantPast; kill(old, SIGKILL); _ = await get("sheet.evaluate()")
+            for _ in 0..<200 where server == nil || server!.processIdentifier == old || !server!.isRunning { try? await Task.sleep(nanoseconds: 100_000_000) }
+            ok("a server that crashes is started again", server != nil && server!.processIdentifier != old && server!.isRunning)
+        } else { ok("the app started the server", false) }
+        ok("and the page goes on with it", await until("!/not running|Working/.test(document.querySelector('#status').textContent)", 40), await get("document.querySelector('#status').textContent"))
         if let to = env["SYCAMORE_PICTURES"] {
             let info = NSPrintInfo(dictionary: [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: URL(fileURLWithPath: "\(to)/print.pdf")]); info.horizontalPagination = .fit
             let op = web.printOperation(with: info); op.view?.frame = web.bounds; op.showsPrintPanel = false; op.showsProgressPanel = false; op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)

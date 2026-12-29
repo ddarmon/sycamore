@@ -1,11 +1,11 @@
-import {launch, cmd} from './engine.mjs';
+import {launch, cmd, patience} from './engine.mjs';
 const [,, dir, url, out] = process.argv;
 const b = await launch(dir);
 const p = await b.newPage({viewport: {width: 1100, height: 1900}});
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
 const type = async s => { for (const ch of s) { if (ch === '→') await p.keyboard.press('ArrowRight'); else if (ch === '⏎') { await p.keyboard.press('Enter'); await p.waitForTimeout(150); } else if (ch === '⌘') await p.keyboard.press(cmd + '+b'); else await p.keyboard.type(ch); } };
 const dump = async t => console.log(t, (await p.evaluate(() => sheet.cells.map(c => { const v = sheet.view.get(c.id).res || {}, r = {...v.parts?.[0], num: v.num}; return [r.num || '-', r.reading || '', c.latex ?? c.text.slice(0, 30), r.error || r.checks?.map(k => k.status + ' ' + (k.note || k.tex || '')).join(';') || (r.tex || '') + (r.near ? ' ~ ' + r.near : '')].join('  |  '); }))).join('\n   '));
-p.setDefaultTimeout(4000); process.on('uncaughtException', async e => { console.log(e.message.slice(0,200)); await dump('AT FAILURE'); console.log('status:', await p.textContent('#status'), await p.evaluate(() => [...document.querySelectorAll('.cell')].map(c => c.className + ' ' + c.textContent.slice(0,80)))); await p.screenshot({path: out + '/fail.png'}); console.log(errs); process.exit(1); });
+p.setDefaultTimeout(4000 * patience); process.on('uncaughtException', async e => { console.log(e.message.slice(0,200)); await dump('AT FAILURE'); console.log('status:', await p.textContent('#status'), await p.evaluate(() => [...document.querySelectorAll('.cell')].map(c => c.className + ' ' + c.textContent.slice(0,80)))); await p.screenshot({path: out + '/fail.png'}); console.log(errs); process.exit(1); });
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
 await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); await newSheet();

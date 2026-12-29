@@ -1,8 +1,8 @@
 // Jupyter-style keys, checked in the real page. Usage: node keys.mjs <playwright dir> <url> <out dir>
-import {launch} from './engine.mjs';
+import {launch, patience} from './engine.mjs';
 const [,, dir, url, out] = process.argv;
 const b = await launch(dir);
-const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000);
+const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000 * patience);
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
 let bad = 0;
 const is = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
@@ -56,5 +56,6 @@ is('no page errors so far', errs, []);
 is('text size while editing', await p.evaluate(() => getComputedStyle(document.activeElement).fontSize), '17px');
 await p.screenshot({path: out + '/keys2.png'});
 await k('Shift+Enter'); await type('r:=1;s:=2,w:=r+s;w'); await k('Enter'); await p.waitForFunction(() => sheet.view.get(sheet.cells.at(-2).id).res?.parts, null, {timeout: 15000}).catch(() => {}); await settle(100); is('semicolons', await p.evaluate(() => sheet.view.get(sheet.cells.at(-2).id).res?.parts.map(p => p.error || p.tex)), ['1', '2', '3', '3']);
+await k('Escape', 'b', 'Enter'); await type('sqrt'); await k('ArrowDown'); await type('(x'); is('an arrow into an empty root, then a bracket', await p.evaluate(() => document.activeElement.value), '\\sqrt{\\left(x\\right)}');
 is('no page errors', errs, []);
 await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS');

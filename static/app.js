@@ -131,6 +131,7 @@ function build(c) {
         letters = /^[a-zA-Z]$/.test(e.key) ? (word ? e.key : letters + e.key) : e.key === 'Shift' ? letters : '';
         if (word) { f.executeCommand('deleteBackward'); f.executeCommand('deleteBackward'); f.insert('\\in', {selectionMode: 'after'}); if (e.key === ' ') { e.preventDefault(); f.dispatchEvent(new Event('input')); return; } }
       }
+      if (e.key.length === 1 && f.mode === 'math' && !e.metaKey && !e.ctrlKey && f.selectionIsCollapsed && f._mathfield.model.at(f.position)?.type === 'placeholder') f.selection = [f.position - 1, f.position];      // an arrow can leave the cursor behind an empty box, where MathLive loses a bracket
       const done = () => { e.preventDefault(); e.stopPropagation(); }, typing = f.mode === 'math' && e.key.length === 1 && !e.metaKey && !e.ctrlKey;
       if (boldNext && !e.metaKey && !e.ctrlKey && !/^([a-zA-Z0-9\\]|Shift|Meta|Control|Alt|CapsLock)$/.test(e.key)) { boldNext = false; showBold(); }      // ⌘B x ⌘B _i: the second ⌘B ends the bold, as in a word processor
       if (typing && boldWord && f.selectionIsCollapsed) {                       // ⌘B mu is a bold µ: the m is bold already, and the u completes the name
@@ -537,7 +538,17 @@ async function evaluate(quiet = false) {
       if (done) break;
     }
     clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();
-  } catch (e) { clearTimeout(slow); if (mine === turn) say(e instanceof TypeError ? 'The Sycamore server is not running. Your work is still on this page.' : e.message); }
+  } catch (e) { clearTimeout(slow); if (mine !== turn) return; say(e instanceof TypeError ? 'The Sycamore server is not running. Your work is still on this page.' : e.message); if (e instanceof TypeError) again(); }
+}
+let waiting = 0;
+// The server does not answer: look for it every second. When it is back, go on.
+function again() {
+  waiting ||= setInterval(async () => {
+    try { await fetch('/'); } catch { return; }
+    clearInterval(waiting); waiting = 0;
+    if (!name) return refresh();
+    evaluate(); if (dirty) save();
+  }, 1000);
 }
 
 function changed() { dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
@@ -557,7 +568,7 @@ async function write() {
     if (!r.ok) throw Error(j.error);
     stampNow = j.stamp; if (!$('#status').textContent.includes('copy')) say('Saved'); list();
     return true;
-  } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); return false; }
+  } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); if (e instanceof TypeError) again(); return false; }
 }
 const leave = async () => await save() || confirm(`${$('#status').textContent}\n\nLeave this sheet and lose the unsaved changes?`);
 // A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
@@ -619,7 +630,8 @@ async function library() {
   await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
 }
 async function refresh() {
-  try { const j = await (await api('/api/sheets')).json(); items = j.items ?? []; if (j.error) { $('#library table').hidden = $('#none').hidden = true; return say(j.error); } } catch { return say('The Sycamore server is not running.'); }
+  try { const j = await (await api('/api/sheets')).json(); items = j.items ?? []; if (j.error) { $('#library table').hidden = $('#none').hidden = true; return say(j.error); } } catch { again(); return say('The Sycamore server is not running.'); }
+  if (/not running/.test($('#status').textContent)) say('');
   if (!name) rows();
 }
 function when(s) {

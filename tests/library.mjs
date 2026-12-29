@@ -1,6 +1,6 @@
 // The page with all sheets. Usage: node library.mjs <playwright dir> <url> <out dir> <the server's sheets folder>
-import {launch} from './engine.mjs'; import {readFileSync, writeFileSync, existsSync, utimesSync, mkdirSync, readdirSync, symlinkSync} from 'fs';
-const [,, dir, url, out, folder] = process.argv; const b = await launch(dir), p = await b.newPage({viewport: {width: 1180, height: 800}}); p.setDefaultTimeout(8000);
+import {launch, patience} from './engine.mjs'; import {readFileSync, writeFileSync, existsSync, utimesSync, mkdirSync, readdirSync, symlinkSync} from 'fs';
+const [,, dir, url, out, folder] = process.argv; const b = await launch(dir), p = await b.newPage({viewport: {width: 1180, height: 800}}); p.setDefaultTimeout(8000 * patience);
 let bad = 0; const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push(d.message()); d.dismiss(); });
 const is = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', n, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
 const names = () => p.$$eval('#library tbody a', as => as.map(a => a.dataset.name)), page = () => p.evaluate(() => document.body.dataset.page), at = pg => p.waitForFunction(pg => document.body.dataset.page === pg, pg), quiet = () => p.waitForFunction(() => window.sheet?.last && document.querySelector('#status').textContent !== 'Working…');

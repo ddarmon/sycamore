@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run every check, about 4 minutes: first the ones in a browser, in two groups, then the math on all processors but two. Usage: tests/all.sh [folder that has playwright-core in its node_modules]
 # With ENGINE=webkit in front, only the browser checks run, in the engine of Safari and of Sycamore.app.
-# With PART=browser, PART=math, or PART=rest (Jupyter, and what happens when Sycamore itself fails) in front, only those run. JOBS=2 runs two at once.
+# With PART=browser, PART=math, or PART=rest (Jupyter, and what happens when Sycamore itself fails) in front, only those run. JOBS=2 runs two at once, and PATIENCE=3 waits three times as long for a slow computer.
 # Without the folder, the browser checks are skipped. Needs Chrome and node for those, and uvx (it fetches nbconvert the first time) for the Jupyter check.
 # Uses ports 7451 to 7459 and 7469 and temporary folders. It never touches your sheets.
 cd "$(dirname "$0")/.." || exit 1
@@ -11,7 +11,9 @@ run() { n=$1; shift; while [ "$JOBS" ] && [ "$(jobs -rp | wc -l)" -ge "$JOBS" ];
 serve() { mkdir -p "$T/s$1"; SYCAMORE_SECONDS=${2:-20} SYCAMORE_DIR="$T/s$1" SYCAMORE_PORT=745$1 "$PY" -m sycamore > "$T/s$1.log" 2>&1 & echo $! > "$T/$1.pid"; disown; }
 [ "$ENGINE" = webkit ] && PART=browser            # the math does not depend on the browser
 if [ "$PW" ] && [ "${PART:-browser}" = browser ]; then
-  for i in 1 2 3 4 5 6 8 9; do serve $i; done; serve 7 4; sleep 2; u=http://127.0.0.1:745
+  for i in 1 2 3 4 5 6 8 9; do serve $i; done; serve 7 4; u=http://127.0.0.1:745
+  for i in 1 2 3 4 5 6 7 8 9; do curl -s -o /dev/null --retry 90 --retry-delay 1 --retry-connrefused $u$i/ || echo "server $i does not answer"; done
+  node tests/warm.mjs "$PW" ${u}1/                # the first start of a browser can be slow
   cat > "$T/start.sh" <<X
 cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY" -m sycamore > "$T/s7.log" 2>&1 & echo \$! > "$T/7.pid"
 X

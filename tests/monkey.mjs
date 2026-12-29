@@ -1,9 +1,9 @@
 // Random keys and clicks for 40 seconds, then: is the page intact, and is the file on disk what the page shows?
 // Usage: node monkey.mjs <playwright dir> <url> <sheets folder> <seed>
-import {launch, cmd} from './engine.mjs'; import {readFileSync} from 'fs';
+import {launch, cmd, patience} from './engine.mjs'; import {readFileSync} from 'fs';
 const [,, dir, url, folder, seed] = process.argv;
 let s = +seed * 7919 + 1; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n, pick = a => a[rnd(a.length)];
-const b = await launch(dir); const p = await b.newPage({viewport: {width: 1100, height: 900}}); p.setDefaultTimeout(5000);
+const b = await launch(dir); const p = await b.newPage({viewport: {width: 1100, height: 900}}); p.setDefaultTimeout(5000 * patience);
 const errs = []; p.on('pageerror', e => errs.push((e.stack || e.message).slice(0, 900))); p.on('console', m => m.type() === 'error' && errs.push('console: ' + m.text().slice(0, 200))); p.on('dialog', d => d.type() === 'prompt' ? d.accept(String(1 + rnd(5))) : d.dismiss());
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };

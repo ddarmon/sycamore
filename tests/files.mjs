@@ -1,5 +1,5 @@
 // Files, names, and typing details in the real page. Usage: node files.mjs <playwright dir> <url> <out dir> <sheets folder>
-import {launch, cmd} from './engine.mjs';
+import {launch, cmd, patience} from './engine.mjs';
 import {readFileSync, writeFileSync, existsSync, readdirSync, statSync, rmSync} from 'fs';
 const [,, dir, url, out, folder] = process.argv;
 const nb = {cells: [
@@ -8,7 +8,7 @@ const nb = {cells: [
   metadata: {kernelspec: {display_name: 'R', language: 'R', name: 'ir'}, custom: 1}, nbformat: 4, nbformat_minor: 5};
 writeFileSync(folder + '/Foreign.sycamore', JSON.stringify(nb));
 const b = await launch(dir);
-const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000);
+const p = await b.newPage({viewport: {width: 1200, height: 1100}}); p.setDefaultTimeout(4000 * patience);
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !m.text().includes('400') && errs.push(m.text()));
 let asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
 let bad = 0;

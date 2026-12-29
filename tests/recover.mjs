@@ -1,12 +1,12 @@
 // A line that takes too long, and a server that stops. Usage: node recover.mjs <playwright dir> <url> <out dir> <command that stops the server> <command that starts it>
-import {launch} from './engine.mjs'; import {execSync} from 'child_process';
+import {launch, patience} from './engine.mjs'; import {execSync} from 'child_process';
 const [,, dir, url, out, stop, start] = process.argv;
 const b = await launch(dir);
-const p = await b.newPage({viewport: {width: 1100, height: 1000}}); p.setDefaultTimeout(6000); const errs = []; p.on('pageerror', e => errs.push(e.message)); const asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
+const p = await b.newPage({viewport: {width: 1100, height: 1000}}); p.setDefaultTimeout(6000 * patience); const errs = []; p.on('pageerror', e => errs.push(e.message)); const asked = []; p.on('dialog', d => { asked.push(d.message()); d.dismiss(); });
 let bad = 0; const is = (name, ok, got = '') => { bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : JSON.stringify(got)); };
 const type = async s => { for (const ch of s) ch === '→' ? await p.keyboard.press('ArrowRight') : await p.keyboard.type(ch); };
 const res = i => p.evaluate(i => { const r = sheet.view.get(sheet.cells[i]?.id)?.res?.parts?.[0]; return r && (r.error || r.tex || ''); }, i);
-const until = async (i, re, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (re.test(await res(i) || '')) return true; await p.waitForTimeout(100); } return false; };
+const until = async (i, re, ms) => { const t = Date.now(); while (Date.now() - t < ms * patience) { if (re.test(await res(i) || '')) return true; await p.waitForTimeout(100); } return false; };
 const settle = async ms => { await p.waitForTimeout(ms); await p.waitForFunction(() => document.querySelector('#status').textContent !== 'Working…', null, {timeout: 20000}).catch(() => {}); };
 const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].id); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id, {timeout: 20000}); await p.waitForTimeout(250); };
 await p.goto(url); await p.click('#new'); await p.waitForSelector('#sheet .cell'); await newSheet();
@@ -17,7 +17,7 @@ is('the line below a slow one is answered', await until(1, /^2$/, 12000), await 
 await type('2+2'); execSync(stop); await p.keyboard.press('Enter'); await settle(1500);
 is('a stopped server is reported', /not running/.test(await p.textContent('#status')), await p.textContent('#status'));
 await type('3+3'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
-execSync(start); await settle(1500); await type('4+4'); await p.keyboard.press('Enter'); await until(4, /^8$/, 20000);     // the slow line runs again first
+execSync(start); is('the page goes on by itself when the server is back', await until(3, /^6$/, 25000), await res(3)); await type('4+4'); await p.keyboard.press('Enter'); await until(4, /^8$/, 20000);     // the slow line runs again first
 console.log('      status:', await p.textContent('#status'), '| results', await res(2), await res(3), await res(4)); is('work goes on after a restart', await res(4) === '8', await res(4));
 await p.waitForFunction(() => document.querySelector('#status').textContent === 'Saved');
 const before = await p.evaluate(() => sheet.cells.map(c => c.latex)); if (await p.isVisible('#update')) await p.click('#update'); else await p.reload(); await settle(2500);

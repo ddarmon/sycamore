@@ -1,5 +1,5 @@
 // What naturally typed lines turn into, with no arrow keys. Usage: node typing.mjs <playwright dir> <url> [pattern, or a part such as 2/3]
-import {launch, cmd} from './engine.mjs';
+import {launch, cmd, patience} from './engine.mjs';
 const [,, dir, url, only] = process.argv, part = only?.match(/^(\d)\/(\d)$/);      // 2/3 is the second of three parts
 // left: the keys. right: the formula. \left, \right, thin spaces, and braces around one symbol do not matter
 const all = String.raw`
@@ -491,9 +491,9 @@ const drop = new Set(['\\left', '\\right', '\\,', '\\Bigr', '\\mathrm']), rename
 const letterwise = s => { for (let i; (i = s.search(/\\(mathbf|boldsymbol|bm)\{/)) >= 0;) { let j = s.indexOf('{', i), k = j, d = 0; do d += s[k] === '{' ? 1 : s[k] === '}' ? -1 : 0; while (d && ++k); s = s.slice(0, i) + s.slice(j + 1, k).replace(/\\[a-zA-Z]+|[a-zA-Z]/g, (x, at, all) => /[\^_]\{?$/.test(all.slice(0, at)) ? x : x[0] === '\\' && x !== '\\mu' ? x : `\\B${x.replace('\\', '')}${/^[a-z]/i.test(all[at + x.length] ?? '') ? ' ' : ''}`) + s.slice(k + 1); } return s; };      // MathLive writes bold W next to bold x as one bold Wx
 const plain = s => { let t = (letterwise(s.replace(/\\operatorname\{\\mathrm\{([^}]*)\}\}/g, '\\operatorname{$1}').replace(/\\mathrm\{(\w\w+)\}/g, '$1')).match(/\\[a-zA-Z]+|\\.|\S/g) || []).filter(x => !drop.has(x)).map(x => rename[x] ?? x), n; do { n = t.length; t = t.flatMap((x, i) => x === '{' && t[i + 2] === '}' || x === '}' && t[i - 2] === '{' ? [] : [x]); } while (t.length < n); return t.join(' '); };
 const b = await launch(dir), p = await b.newPage({viewport: {width: 1300, height: 900}}), errs = [];
-p.setDefaultTimeout(4000); p.on('pageerror', e => errs.push(e.message));
-await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); await p.click('#new'); await p.waitForTimeout(500);
-await p.route('**/api/evaluate', r => r.abort());        // only the typing is tested here
+p.setDefaultTimeout(4000 * patience); p.on('pageerror', e => errs.push(e.message));
+await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); const was = await p.evaluate(() => sheet.cells[0].id);
+await p.route('**/api/eval', r => r.fulfill({status: 200, body: ''})); await p.click('#new'); await p.waitForFunction(was => sheet.cells[0] && sheet.cells[0].id !== was && document.activeElement?.tagName === 'MATH-FIELD', was);        // only the typing is tested here
 let bad = 0;
 for (const [keys, want] of lines) {
   for (const ch of keys) await (ch === '⌘' ? p.keyboard.press(cmd + '+b') : p.keyboard.type(ch));      // ⌘ is ⌘B

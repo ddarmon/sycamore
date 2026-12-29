@@ -47,7 +47,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --no-dev --frozen
       - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm install --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
-      - run: PART=browser JOBS=2 tests/all.sh "$RUNNER_TEMP/pw"
+      - run: PART=browser JOBS=2 PATIENCE=3 tests/all.sh "$RUNNER_TEMP/pw"
       - run: PART=rest tests/all.sh
         if: always()
 
@@ -63,5 +63,5 @@ jobs:
       - run: tests/app.sh
       - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm install --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT" && npx playwright-core install webkit
         if: always()
-      - run: ENGINE=webkit JOBS=3 tests/all.sh "$RUNNER_TEMP/pw"
+      - run: ENGINE=webkit JOBS=2 PATIENCE=4 tests/all.sh "$RUNNER_TEMP/pw"
         if: always()

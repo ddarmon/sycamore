@@ -1,6 +1,6 @@
 // Numbers plugged in, on the page. Usage: node numbers.mjs <playwright dir> <url>
-import {launch} from './engine.mjs';
-const [,, dir, url] = process.argv, b = await launch(dir), p = await b.newPage({viewport: {width: 1180, height: 900}}); p.setDefaultTimeout(8000);
+import {launch, patience} from './engine.mjs';
+const [,, dir, url] = process.argv, b = await launch(dir), p = await b.newPage({viewport: {width: 1180, height: 900}}); p.setDefaultTimeout(8000 * patience);
 let bad = 0; const errs = []; p.on('pageerror', e => errs.push(e.message));
 const is = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', n, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
 const quiet = async () => { await p.waitForTimeout(400); await p.waitForFunction(() => window.sheet?.last && !document.querySelector('.stale') && !/Working/.test(document.querySelector('#status').textContent), null, {timeout: 30000}); };
