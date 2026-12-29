@@ -379,6 +379,7 @@ X_i~iid N(0,1) => X_i\overset{iid}{\sim}N(0,1)
 f:RR->RR => f:\mathbb{R}\to\mathbb{R}
 M_t:=beta M_t-1 +g_t => M_t:=\beta M_{t-1}+g_t
 a:=1,b:=2 => a:=1,b:=2
+a:=2; => a:=2;
 a,b:=1,2 => a,b:=1,2
 a:=b:=0 => a:=b:=0
 X~P => X\sim P

@@ -35,7 +35,11 @@ What you see in the formula is what is read, so a box that ended too early or to
 | assumption | `x > 0`, `\mathbf{1}^T\mathbf{y} := 1`, `\sum_{i=1}^n w_i := 1`, `\lVert\mathbf{u}\rVert := 1` | a line such as `x > 0` asks whether you assume it. With `:=`, a sum, a product 1ᵀy, or a norm gets a value. Every line below uses it |
 | distribution | `X \sim \mathcal{N}(\mu, \sigma^2)`, `X_i \overset{iid}{\sim} P`, `y_i \overset{ind}{\sim} \mathcal{N}(\beta x_i, \sigma^2)`, `X \perp Y` | makes the name random |
 
-Several statements fit on one line with `,` or `;`. A line that starts with `=` continues the line above.
+Several statements fit on one line with `,` or `;`.
+
+A `;` also hides the results of what stands before it, up to the `;` before that one. So `a := 1, b := 2;` shows nothing, and `a := 1; b := 2` shows only b. (In MATLAB a comma ends that reach, and `a = 1, b = 2;` shows a.) A hidden result has its value and its number as always, the button "show result" shows it, and Jupyter hides it too. Errors, verdicts, plots, and notes about how a line was read are never hidden.
+
+A line that starts with `=` continues the line above. Lines can be joined into one block with ⇧Return. Each still has its own result and number, and in Jupyter each is a cell of its own.
 
 ## What the verdicts mean
 
