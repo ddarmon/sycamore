@@ -39,6 +39,8 @@ Several statements fit on one line with `,` or `;`.
 
 A `;` also hides the results of what stands before it, up to the `;` before that one. So `a := 1, b := 2;` shows nothing, and `a := 1; b := 2` shows only b. (In MATLAB a comma ends that reach, and `a = 1, b = 2;` shows a.) A hidden result has its value and its number as always, the button "show result" shows it, and Jupyter hides it too. Errors, verdicts, plots, and notes about how a line was read are never hidden.
 
+With **Practice** on, which is kept with the sheet, no result is shown until you ask for it, and a claim that fails says only that it is not always true. Hidden results are not saved in the file either. Jupyter does show them when it runs the sheet.
+
 A line that starts with `=` continues the line above. Lines can be joined into one block with ⇧Return. Each still has its own result and number, and in Jupyter each is a cell of its own.
 
 ## What the verdicts mean
@@ -46,6 +48,7 @@ A line that starts with `=` continues the line above. Lines can be joined into o
 - **True**: both sides were shown to be equal by exact algebra, for all values the declarations allow. Where a side is undefined, such as at a zero denominator, nothing is claimed. So `\ln(ab) = \ln a + \ln b` is True: it holds wherever all three logarithms have a value. "True when a < 1" means that only this case was shown.
   An inequality is proved from signs and squares, or in one variable from convexity, monotonicity, or the points where the derivative is 0. When calculus was needed, the reason is shown.
 - **Not always true**: there is a counterexample, and it is shown.
+- **True, but both sides are the same**: nothing was worked out yet.
 - **Not proved**: neither was found. The claim can still be true.
 - `\frac{X^2}{X}`, `(\sqrt{x})^2`, and `e^{\ln x}` are simplified to X and x as you write them. Where the condition that x is not negative would be lost with that, as in `P(e^{\ln X} < 1)`, the line is refused.
 - `\approx` is True when the shorter decimal is the longer one rounded or cut off to its number of digits.

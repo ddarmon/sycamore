@@ -66,7 +66,9 @@ def to_notebook(cells, results, meta=None, created=None):
             outs = [dict(output_type="display_data", metadata={}, data={"image/svg+xml": t["svg"], "text/plain": "plot"} if isinstance(t, dict) else {"text/latex": f"$\\displaystyle {t}$", "text/plain": t})
                     for t in (shown if isinstance(shown, list) else [])]
             out.append(dict(cell_type="code", id=c["id"], metadata={"sycamore": {"latex": c["latex"], "made": mark(src), **({"joined": True} if c.get("joined") else {})}}, execution_count=None, outputs=outs, source=src))
-    meta = {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}, **{k: v for k, v in (meta or {}).items() if k != "mathsheet"}, "sycamore": {"version": 2, **({"created": created} if created else {})}}
+    own = (meta or {}).get("sycamore")
+    practice = isinstance(own, dict) and own.get("practice") is True      # results stay hidden on the page
+    meta = {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}, **{k: v for k, v in (meta or {}).items() if k != "mathsheet"}, "sycamore": {"version": 2, **({"created": created} if created else {}), **({"practice": True} if practice else {})}}
     return dict(cells=out, metadata=meta, nbformat=4, nbformat_minor=5)
 
 

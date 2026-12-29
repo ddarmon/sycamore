@@ -19,7 +19,7 @@ cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY
 X
   run keys node tests/keys.mjs "$PW" ${u}1/ "$T"; run browser node tests/browser.mjs "$PW" ${u}2/ "$T"; run browser2 node tests/browser2.mjs "$PW" ${u}3/ "$T"
   run files node tests/files.mjs "$PW" ${u}4/ "$T" "$T/s4"; run library node tests/library.mjs "$PW" ${u}9/ "$T" "$T/s9"; run numbers node tests/numbers.mjs "$PW" ${u}8/
-  run undo node tests/undo.mjs "$PW" ${u}5/ "$T"
+  run practice node tests/practice.mjs "$PW" ${u}6/ "$T" "$T/s6"; run undo node tests/undo.mjs "$PW" ${u}5/ "$T"
   wait $W; W=                                     # a dozen browsers at once are too many
   for k in 1 2 3; do run typing$k node tests/typing.mjs "$PW" ${u}8/ $k/3; done; run verdicts node tests/verdicts.mjs "$PW" ${u}8/
   run blocks node tests/blocks.mjs "$PW" ${u}1/ "$T"; run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM

@@ -6117,7 +6117,10 @@ class Check:
     def verdicts(self):
         out = [verdict(a, b, r, d, self.given, self.where, self.equal) for a, b, r, d in zip(self.sides, self.sides[1:], self.rels, self.digits)]
         if len(out) == 1 and out[0]["status"] == "false" and self.rel == "=":
-            more = [q for q in (within(9, self.slip), within(3, lambda: multiple(*fit(*self.sides)))) if q]
+            slip = within(9, self.slip)
+            more = [q for q in (slip, within(3, lambda: multiple(*fit(*self.sides)))) if q]
+            if slip:
+                out[0]["slip"] = slip
             if more:
                 out[0]["more"] = " ".join(more)
         return out

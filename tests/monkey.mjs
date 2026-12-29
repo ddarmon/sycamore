@@ -10,7 +10,7 @@ const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0].
 await p.goto(url); await p.click('#new'); await p.waitForSelector('#sheet .cell'); await newSheet();
 const words = ['x', 'a+b', 'beta_1', '1/2', 'x^2', 'sum_i=1^n x_i', ':=', '=', 'f(x):=x^2', 'E[X]', 'X sim N(0,1)', 'int0', 'sqrt', ' in RR', '(', ')', ',', ';', 'solve(', 'matrix', '+', '-', '*', '\\', '[', '|'];
 const keys = ['Enter', 'Enter', 'Escape', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'Tab', 'Shift+Enter', 'Shift+Enter', 'Home', 'Control+Enter', 'Alt+Enter', cmd + '+b', cmd + '+z', cmd + '+z', cmd + '+Shift+z', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Alt+Shift+ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowUp', 'Space'];
-const cmds = ['a', 'b', 'x', 'c', 'v', 'Shift+V', 'z', 'Shift+Z', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Alt+Shift+ArrowDown', cmd + '+a', 'Shift+M', 'd', 'd', 'm', 'y', '1', '2', 'j', 'k', 'Shift+J', 'Shift+K', 's', 'Enter'];
+const cmds = ['a', 'b', 'x', 'c', 'v', 'Shift+V', 'z', 'Shift+Z', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Alt+Shift+ArrowDown', cmd + '+a', 'Shift+M', 'p', 'd', 'd', 'm', 'y', '1', '2', 'j', 'k', 'Shift+J', 'Shift+K', 's', 'Enter'];
 const log = []; const t = Date.now(); let n = 0;
 await p.evaluate(() => document.addEventListener('click', e => { if (e.target.closest('#home')) window.wasOn = 'the link to all sheets'; }, true));
 while (Date.now() - t < 40000) {
