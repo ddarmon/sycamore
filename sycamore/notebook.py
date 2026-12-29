@@ -55,7 +55,9 @@ def to_notebook(cells, results, meta=None, created=None):
             for r in cell["parts"]:
                 src += [f"# Not run: {one_line(r['error']) or 'this line is not finished'}"] if "error" in r else [r["short"]] if r["short"] else []
             last = cell["parts"][-1] if cell["parts"] else {}
-            if cell.get("num"):
+            if last.get("quiet"):                       # Jupyter shows what the last line gives
+                pass
+            elif cell.get("num"):
                 src.append(f"eq{cell['num']}")
             elif len(cell["parts"]) > 1 and last.get("kind") == "value":
                 src.append("value")
@@ -63,7 +65,7 @@ def to_notebook(cells, results, meta=None, created=None):
             shown = results.get(c["id"])
             outs = [dict(output_type="display_data", metadata={}, data={"image/svg+xml": t["svg"], "text/plain": "plot"} if isinstance(t, dict) else {"text/latex": f"$\\displaystyle {t}$", "text/plain": t})
                     for t in (shown if isinstance(shown, list) else [])]
-            out.append(dict(cell_type="code", id=c["id"], metadata={"sycamore": {"latex": c["latex"], "made": mark(src)}}, execution_count=None, outputs=outs, source=src))
+            out.append(dict(cell_type="code", id=c["id"], metadata={"sycamore": {"latex": c["latex"], "made": mark(src), **({"joined": True} if c.get("joined") else {})}}, execution_count=None, outputs=outs, source=src))
     meta = {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}, **{k: v for k, v in (meta or {}).items() if k != "mathsheet"}, "sycamore": {"version": 2, **({"created": created} if created else {})}}
     return dict(cells=out, metadata=meta, nbformat=4, nbformat_minor=5)
 
@@ -83,7 +85,7 @@ def from_notebook(nb):
         if meta.get("setup"):
             continue
         if "latex" in meta and meta.get("made", mark(src)) == mark(src):
-            cells.append(dict(id=cid, type="math", latex=str(meta["latex"])))
+            cells.append(dict(id=cid, type="math", latex=str(meta["latex"]), **({"joined": True} if meta.get("joined") is True else {})))
         elif "latex" in meta:                       # the code was changed in Jupyter, so the formula no longer describes it
             cells.append(dict(id=cid, type="raw", cell=c, text=src, edited=True))
         elif c.get("cell_type") == "markdown":

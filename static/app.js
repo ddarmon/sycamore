@@ -86,6 +86,7 @@ function build(c) {
   el.addEventListener('mousedown', e => { if (e.target.closest('math-field,textarea,button,a,pre')) return; e.preventDefault(); command(c.id, e.shiftKey); });
   const v = {el};
   view.set(c.id, v);
+  el.append(grip(c));
   if (c.type === 'math') {
     const f = v.field = new MathfieldElement();
     el.append(f);
@@ -99,8 +100,10 @@ function build(c) {
       f.inlineShortcuts = {...words, ...longNames()};
       f.menuItems = [];
       f.keybindings = f.keybindings.filter(k => !['ctrl+m', 'ctrl+t', 'cmd+b', 'cmd+l'].includes(k.key) && !(k.key === '[Escape]' && k.ifMode === 'math'));
-      f.setValue(c.latex, {silenceNotifications: true});
+      const was = c.latex, kept = now.find(s => s.id === c.id);
+      f.setValue(was, {silenceNotifications: true});
       c.latex = f.value;
+      if (kept?.latex === was) kept.latex = c.latex;      // MathLive's spelling of the same formula is not a change to undo
       v.ready = true;
     });
     f.addEventListener('input', () => {
@@ -111,6 +114,7 @@ function build(c) {
     f.addEventListener('move-out', e => { const d = e.detail.direction; if (d === 'upward' || d === 'downward') { e.preventDefault(); step(c.id, d === 'upward' ? -1 : 1); } });
     f.addEventListener('mousedown', () => { v.raw = null; });
     f.addEventListener('keydown', e => {
+      place(c.id, f.position);
       if (f.mode !== 'latex' && !e.metaKey && !e.ctrlKey && !e.altKey) {           // what was typed, letter by letter, in case it is a sentence
         if (e.key === ' ' && /^#{1,3}$/.test(v.raw ?? '')) { e.preventDefault(); e.stopPropagation(); return toText(c, v.raw + ' '); }
         if (e.key === ' ' && /^(let|assume|suppose|given|where)$/i.test(v.raw ?? '')) {       // Let x > 0
@@ -164,6 +168,7 @@ function build(c) {
       if (/^(Enter|Escape)$/.test(e.key) && f.mode === 'math' && f.selectionIsCollapsed) { leaveAll(f, true); f.dispatchEvent(new Event('input')); }
       if (e.key === 'Enter' && f.mode !== 'latex') { e.preventDefault(); evaluate(); nextLine(c.id); }
       else if (e.key === 'Escape' && f.mode !== 'latex') { e.preventDefault(); e.stopPropagation(); command(c.id); }
+      else if (e.key === 'Backspace' && c.joined && f.value && f.mode === 'math' && f.selectionIsCollapsed && f.position === 0) { e.preventDefault(); e.stopPropagation(); split(c); }
       else if (e.key === 'Backspace' && !f.value && f.mode !== 'latex') { e.preventDefault(); remove([c.id], true); }
       else if (withCommand(e) && e.key === 'b') { e.preventDefault(); bold(); }
       else if (withCommand(e) && e.key === 'l') { e.preventDefault(); askRef(); }
@@ -180,10 +185,12 @@ function build(c) {
     const fit = () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 2 + 'px'; };
     v.edit = () => { show.hidden = true; area.hidden = false; fit(); area.focus(); };
     show.ondblclick = v.edit;
-    area.oninput = () => { c.text = area.value; fit(); changed(); };
+    v.fit = fit;
+    area.oninput = e => { c.text = area.value; fit(); changed({fresh: !/^\S+$/.test(e.data ?? '')}); };
     area.onfocus = () => editing(c.id);
     area.onblur = () => { show.innerHTML = prose(c.text); show.hidden = false; area.hidden = true; };
     area.onkeydown = e => {
+      place(c.id, area.selectionStart);
       if (runKeys(e, c.id)) return;
       const at = area.selectionStart, flat = at === area.selectionEnd;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); command(c.id); }
@@ -250,18 +257,33 @@ function focus(id) { const v = view.get(id); if (!v) return; if (cellOf(id).type
 
 // ---- edit mode and command mode, as in Jupyter
 let mode = 'edit', anchor = null, clip = [], pending = '';
-const gone = [];
 const index = id => cells.findIndex(c => c.id === id);
-function picked() { const [i, j] = [index(anchor ?? last), index(last)].sort((a, b) => a - b); return cells.slice(Math.max(0, i), j + 1); }
+// Lines that are joined to the one above (joined) make a block: one box on the page, and one thing to select, move, copy, and delete. Each line stays a cell with its own verdict and number.
+const head = i => { while (i > 0 && cells[i]?.joined) i--; return i; }, tail = i => { while (cells[i + 1]?.joined) i++; return i; };      // the first and the last line of the block with line i
+function picked() { const [i, j] = [index(anchor ?? last), index(last)].sort((a, b) => a - b); return cells.slice(head(Math.max(0, i)), tail(j) + 1); }
+function shape() {                                    // only math can be joined, and only to math
+  cells.forEach((c, i) => { if (c.joined && !(c.type === 'math' && cells[i - 1]?.type === 'math')) delete c.joined; });
+  cells.forEach((c, i) => { const l = view.get(c.id).el.classList, on = !!c.joined, more = !!cells[i + 1]?.joined; l.toggle('block', on || more); l.toggle('joined', on); l.toggle('goes-on', more); });
+}
+function split(c) { delete c.joined; changed(); }
+function join() {                                     // the selected cells, or the selected one and the next
+  const all = picked(), i = index(all[0].id); let j = i + all.length - 1;
+  if (tail(i) === j) { if (j === cells.length - 1) return say('There is nothing below to join.'); j = tail(j + 1); }
+  const own = cells.slice(i, j + 1);
+  if (own.some(c => c.type !== 'math')) return say('Only math lines can be joined.');
+  sync(); record();
+  for (const c of own.slice(1)) c.joined = true;
+  changed(); command(own[0].id); command(own.at(-1).id, true);
+}
 function mark() {
   document.body.dataset.mode = mode;
   const on = new Set(mode === 'command' ? picked().map(c => c.id) : []);
   for (const [id, v] of view) { v.el.classList.toggle('sel', on.has(id)); v.el.classList.toggle('cur', id === last); }
 }
-function editing(id) { mode = 'edit'; last = anchor = id; pending = ''; mark(); }
+function editing(id) { if (id !== last) lastEdit = 0; mode = 'edit'; last = anchor = id; pending = ''; mark(); }
 function command(id, extend = false) {
   if (!view.has(id)) return;
-  mode = 'command'; pending = ''; last = id; if (!extend || !view.has(anchor)) anchor = id;
+  mode = 'command'; pending = ''; lastEdit = 0; last = id; if (!extend || !view.has(anchor)) anchor = id;
   const el = view.get(id).el;
   document.activeElement?.blur?.();
   el.focus({preventScroll: true}); el.scrollIntoView({block: 'nearest'}); mark();
@@ -270,7 +292,8 @@ function runKeys(e, id) {      // Shift+Return, Control+Return (or Command+Retur
   if (e.key !== 'Enter' || !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) return false;
   e.preventDefault(); e.stopPropagation();
   evaluate();
-  const n = cells[index(id) + 1];
+  if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && mode === 'edit' && cellOf(id).type === 'math') return focus(add('math', id, {joined: true}).id), true;
+  const n = cells[tail(index(id)) + 1];
   if (e.altKey) focus(add('math', id).id);
   else if (e.ctrlKey || e.metaKey) command(id);
   else n ? command(n.id) : focus(add('math', id).id);
@@ -307,7 +330,7 @@ function markdown(cs) {      // for pasting into a note, an email, or a chat
     if (c.type === 'raw') return '```python\n' + c.text + '\n```';
     const r = view.get(c.id)?.res, p = r?.parts ?? [], line = strip(c.latex);
     const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.tex ? `: $${k.tex}$` : k.note ? `: ${k.note}` : '') + (k.more ? ` ${k.more}` : ''));
-    const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? (p[0].numbers && !p[0].numbers.near && same(p[0].numbers.tex) !== same(p[0].tex) ? ' = ' + p[0].numbers.tex : '') + ' = ' + p[0].tex : '';
+    const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && !hidden(p[0]) && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? (p[0].numbers && !p[0].numbers.near && same(p[0].numbers.tex) !== same(p[0].tex) ? ' = ' + p[0].numbers.tex : '') + ' = ' + p[0].tex : '';
     return line.trim() ? `$$\n${line}${value}\n$$` + (said.length ? `\n\n${said.join('. ')}` : '') : '';
   }).filter(Boolean).join('\n\n') + '\n';
 }
@@ -316,11 +339,11 @@ function copyCells() {
   navigator.clipboard?.writeText(markdown(clip)).then(() => say(`${clip.length > 1 ? clip.length + ' cells' : 'Cell'} copied, also as Markdown for other apps`), () => say('Copied for use in Sycamore only.'));
 }
 const strip = t => t.replace(/\\htmlData\{ref=[\w-]+\}\{(\([^)]*\))\}/g, '$1');
-function heading(n) { const c = convert(cellOf(last), 'text'); if (c.type !== 'text') return; c.text = '#'.repeat(n) + ' ' + c.text.replace(/^#+\s*/, ''); const el = build(c); view.get(last).el && $(`[data-id="${c.id}"]`).replaceWith(el); changed(); command(c.id); }
+function heading(n) { atOnce(() => { const c = convert(cellOf(last), 'text'); if (c.type !== 'text') return; c.text = '#'.repeat(n) + ' ' + c.text.replace(/^#+\s*/, ''); const el = build(c); view.get(last).el && $(`[data-id="${c.id}"]`).replaceWith(el); changed(); command(c.id); }); }
 function paste(above) {
   if (!clip.length) return;
   let after = above ? picked()[0].id : picked().at(-1).id, first = true, made;
-  for (const c of clip) { const id = view.has(c.id) ? uid() : c.id; made = add(c.type, after, {...c, id}, above && first); after = made.id; first = false; }
+  atOnce(() => { for (const c of clip) { const id = view.has(c.id) ? uid() : c.id; made = add(c.type, after, {...c, id}, above && first); after = made.id; first = false; } });
   evaluate(); command(made.id);
 }
 function commandKey(e) {
@@ -328,15 +351,15 @@ function commandKey(e) {
   pending = '';
   if (runKeys(e, last)) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const go = d => { const c = cells[index(last) + d]; if (c) command(c.id, e.shiftKey); };
+  const go = d => { const i = index(last), c = cells[d < 0 ? head(i) - 1 : tail(i) + 1]; if (c) command(c.id, e.shiftKey); };
   const acts = {
     Enter: () => focus(last), ArrowUp: () => go(-1), ArrowDown: () => go(1), k: () => go(-1), j: () => go(1), K: () => go(-1), J: () => go(1),
     a: () => command(add('math', picked()[0].id, {}, true).id), b: () => command(add('math', picked().at(-1).id).id),
     x: () => { copyCells(); remove(clip.map(c => c.id)); }, c: copyCells,
-    v: () => paste(false), V: () => paste(true), z: undoRemove,
+    v: () => paste(false), V: () => paste(true), z: () => undo(true), Z: () => redo(true),
     d: () => { if (two === 'dd') remove(picked().map(c => c.id)); else pending = 'd'; },
-    m: () => { for (const c of picked()) convert(c, 'text'); evaluate(); command(last, true); }, y: () => { for (const c of picked()) convert(c, 'math'); evaluate(); command(last, true); },
-    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), n: toggleNumbers, s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
+    m: () => { atOnce(() => { for (const c of picked()) convert(c, 'text'); }); evaluate(); command(last, true); }, y: () => { atOnce(() => { for (const c of picked()) convert(c, 'math'); }); evaluate(); command(last, true); },
+    1: () => heading(1), 2: () => heading(2), 3: () => heading(3), M: join, n: toggleNumbers, s: () => { dirty = true; save(); }, h: () => $('#keys').showModal(), Escape: () => command(last)};
   if (acts[k]) { e.preventDefault(); e.stopPropagation(); acts[k](); }
 }
 document.addEventListener('keydown', e => {
@@ -353,7 +376,7 @@ function add(type, after = last, init = {}, before = false) {
   const c = {id: uid(), type, ...(type === 'math' ? {latex: ''} : {text: ''}), ...init};
   if (view.has(c.id)) c.id = uid();      // a cell that was cut, pasted, and then brought back
   let i = cells.findIndex(x => x.id === after);
-  i = i < 0 ? cells.length : before ? i : i + 1;
+  i = i < 0 ? cells.length : c.joined ? before ? i : i + 1 : before ? head(i) : tail(i) + 1;      // a cell of its own does not come between the lines of a block
   cells.splice(i, 0, c);
   $('#sheet').insertBefore(build(c), $('#sheet').children[i] || null);
   changed();
@@ -363,21 +386,171 @@ function nextLine(id) { const i = cells.findIndex(x => x.id === id), n = cells[i
 function remove(ids, edit = false) {
   const i = index(ids[0]);
   if (i < 0) return;
-  gone.push({i, cells: cells.slice(i, i + ids.length)});
-  for (const id of ids) { view.get(id).el.remove(); view.delete(id); }
-  cells.splice(i, ids.length);
-  let n = cells[edit ? Math.max(0, i - 1) : Math.min(i, cells.length - 1)] || add('math', null);
+  sync(); record();
+  let n;
+  atOnce(() => {
+    for (const id of ids) { view.get(id).el.remove(); view.delete(id); }
+    if (cells[i + ids.length]?.joined && !cells[i].joined) delete cells[i + ids.length].joined;      // the first line is gone: the rest does not go to the block above
+    cells.splice(i, ids.length);
+    n = cells[edit ? Math.max(0, i - 1) : Math.min(i, cells.length - 1)] || add('math', null);
+  });
   edit ? focus(n.id) : command(n.id);
   say(ids.length > 1 ? `${ids.length} cells deleted. Z brings them back.` : edit ? '' : 'Cell deleted. Z brings it back.');
   changed(); evaluate(true);
 }
-function undoRemove() {
-  const g = gone.pop();
-  if (!g) return say('Nothing to bring back.');
-  let after = cells[g.i - 1]?.id, first = g.i === 0;
-  for (const c of g.cells) { const made = first ? add(c.type, cells[0]?.id, {...c}, true) : add(c.type, after, {...c}); after = made.id; first = false; }
-  evaluate(); command(after);
+
+// ---- undo and redo. One history for the whole sheet: typing, adding, deleting, moving, and changing the type of a cell.
+// A state is a list of copies of the cells, and states share the copies that did not change. ⌘Z takes back one step, and the button all that was typed in one go.
+let now = [], past = [], future = [], holding = 0, runs = 0, lastEdit = 0;
+const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}');      // the page keeps the n in (n) up to date by itself
+const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && unnumbered(a.latex) === unnumbered(b.latex);
+const place = (id, pos) => { const s = now.find(s => s.id === id); if (s) s.pos = pos; };      // where the cursor was, to put it back there
+function record({fresh = true, moved} = {}) {
+  if (holding) return;
+  const old = new Map(now.map(s => [s.id, s])), next = cells.map(c => { const s = old.get(c.id); return s && alike(s, c) ? s : {...c}; });
+  if (next.length === now.length && next.every((s, i) => s === now[i])) return;
+  const differ = next.length === now.length && next.every((s, i) => s.id === now[i].id && s.type === now[i].type && !s.joined === !now[i].joined) ? next.filter((s, i) => s !== now[i]) : [];
+  const typed = differ.length === 1 ? differ[0].id : null, top = past.at(-1), time = Date.now(), on = typed && top?.typed === typed && !future.length && time - lastEdit < 2000;
+  if (!on || fresh) past.push({cells: now, typed, moved, run: on ? top.run : ++runs});      // in text, a word is one step
+  if (past.length > 2000) past.shift();
+  now = next; future = []; lastEdit = time; showHistory();
 }
+function atOnce(f) { holding++; try { f(); } finally { holding--; } record(); }      // several changes that are one step
+function forget() { now = []; past = []; future = []; lastEdit = 0; record(); past = []; showHistory(); }
+const showHistory = () => { $('#undo').setAttribute('aria-disabled', !past.length); $('#redo').setAttribute('aria-disabled', !future.length); };
+const undo = all => travel('past', all), redo = all => travel('future', all);
+function travel(way, all) {
+  if (!cells.length) return;
+  sync(); record();
+  const from = way === 'past' ? past : future, to = way === 'past' ? future : past, was = now;
+  if (!from.length) return say(way === 'past' ? 'Nothing to undo.' : 'Nothing to redo.');
+  let e;
+  do { e = from.pop(); to.push({...e, cells: now}); now = e.cells; } while (all && from.at(-1)?.run === e.run);
+  lastEdit = 0;
+  restore(now); showHistory();
+  const old = new Map(was.map(s => [s.id, s])), here = new Set(now.map(s => s.id));
+  let ids = now.filter(s => !old.has(s.id) || !alike(old.get(s.id), s)).map(s => s.id);
+  if (!ids.length) ids = (e.moved ?? []).filter(id => here.has(id)).sort((a, b) => index(a) - index(b));
+  if (!ids.length) ids = [cells[Math.min(cells.length - 1, Math.max(0, was.findIndex(s => !here.has(s.id)) - 1))].id];      // something is gone: go to what was above it
+  if (mode === 'edit' && ids.length === 1 && cellOf(ids[0]).type !== 'raw') {
+    const id = ids[0], v = view.get(id), pos = now.find(s => s.id === id).pos;
+    focus(id);
+    if (pos !== undefined) queueMicrotask(() => { if (view.get(id) !== v) return; if (v.edit) v.field.setSelectionRange(pos, pos); else v.field.position = Math.min(pos, v.field.lastOffset); });
+  } else { command(ids[0]); command(ids.at(-1), true); }
+  changed();
+  if (!e.typed || all || mode === 'command') evaluate(true);
+}
+function restore(state) {                             // cells that stay the same keep their place on the page, and so the cursor
+  const want = new Map(state.map(s => [s.id, s]));
+  for (const c of cells) if (want.get(c.id)?.type !== c.type) { view.get(c.id).el.remove(); }
+  const have = new Map(cells.map(c => [c.id, c]));
+  for (const c of cells) if (want.get(c.id)?.type !== c.type) view.delete(c.id);
+  cells = state.map(s => {
+    const {pos, ...own} = s, c = have.get(s.id), v = view.get(s.id);
+    if (!v) { build(own); return own; }
+    if (alike(c, s)) return c;
+    if (s.joined) c.joined = true; else delete c.joined;
+    if (s.type === 'math') {
+      c.latex = s.latex; v.raw = null; v.el.classList.add('stale');
+      if (v.ready) { v.field._mathfield?.flushInlineShortcutBuffer(); v.field.setValue(s.latex, {silenceNotifications: true}); c.latex = v.field.value; if (c.latex !== s.latex) s.latex = c.latex; }
+    } else { c.text = v.field.value = s.text; c.cell = s.cell; v.show.innerHTML = prose(s.text); if (!v.field.hidden) v.fit(); }
+    return c;
+  });
+  letters = ''; limits = false; boldWord = null; boldNext = false; showBold();
+  arrange(last);
+}
+// Put the page in the order of the cells. The cell in fixed does not move, so it keeps the cursor. MathLive loses its settings when its element moves, so a cell that moves is built again.
+function arrange(fixed) {
+  const el = i => view.get(cells[i].id).el, again = [];
+  let k = index(fixed);
+  if (k < 0 || !el(k).isConnected) k = cells.findIndex((c, i) => el(i).isConnected);
+  if (k < 0) { k = 0; $('#sheet').append(el(0)); }
+  const put = (i, where) => {
+    const c = cells[i], old = view.get(c.id);
+    if (old.el.isConnected) { old.el.remove(); build(c); const v = view.get(c.id); v.open = old.open; again.push([v, old]); }
+    where(el(i));
+  };
+  for (let i = k + 1; i < cells.length; i++) if (el(i - 1).nextElementSibling !== el(i)) put(i, x => el(i - 1).after(x));
+  for (let i = k - 1; i >= 0; i--) if (el(i + 1).previousElementSibling !== el(i)) put(i, x => el(i + 1).before(x));
+  for (const [v, old] of again) if (old.res) { const late = old.el.classList.contains('stale'); paint(old.res); v.el.classList.toggle('stale', late); }
+}
+
+// ---- moving cells, with ⌥↑ and ⌥↓ or by their handle
+function moveTo(ids, at, inside) {                            // at: how many of the other cells stand above them
+  sync(); record();
+  const group = cells.filter(c => ids.includes(c.id)), rest = cells.filter(c => !ids.includes(c.id)), next = [...rest.slice(0, at), ...group, ...rest.slice(at)];
+  if (!group.length || next.every((c, i) => c === cells[i])) return;
+  cells = next;
+  if (inside) for (let i = inside[0]; i <= inside[1]; i++) { if (i > inside[0]) cells[i].joined = true; else delete cells[i].joined; }      // the lines of a block, in a new order
+  arrange(mode === 'edit' ? last : rest[0].id);
+  if (mode === 'command') { const end = last; command(anchor); command(end, true); } else view.get(last).el.scrollIntoView({block: 'nearest'});
+  mark(); changed({moved: group.map(c => c.id)}); evaluate(true);
+}
+const chosen = () => mode === 'command' ? picked().map(c => c.id) : [last];
+function shift(d) {                                   // with the cursor in a block, the line moves inside it. Otherwise blocks move past blocks
+  const i = index(chosen()[0]), j = index(chosen().at(-1)), own = [head(i), tail(i)];
+  if (mode === 'edit' && own[1] > own[0]) return i + d >= own[0] && i + d <= own[1] ? moveTo([last], i + d, own) : say('This line is at the edge of its block. Press Esc first to move the whole block.');
+  if (d < 0 ? i > 0 : j < cells.length - 1) moveTo(chosen(), d < 0 ? head(i - 1) : i + tail(j + 1) - j);
+}
+function duplicate() {
+  sync(); record();
+  const own = chosen().map(cellOf), made = [];
+  atOnce(() => { for (const c of own) made.push(add(c.type, made.at(-1) ?? own.at(-1).id, {...c, id: uid(), joined: c.joined || mode === 'edit' && !!cells[index(c.id) + 1]?.joined}).id); });
+  if (mode === 'edit') focus(made[0]); else { command(made[0]); command(made.at(-1), true); }
+  evaluate(true);
+}
+let drag = null;
+const line = Object.assign(document.createElement('div'), {id: 'drop', hidden: true}); document.body.append(line);
+function grip(c) {
+  const b = Object.assign(document.createElement('button'), {className: 'grip', tabIndex: -1, title: `Drag to move. Click to select, and ⇧click to select several. With keys: ${onMac ? '⌥↑ ⌥↓' : 'Alt+↑ Alt+↓'}`});
+  b.setAttribute('aria-label', 'Select or move this cell');
+  b.innerHTML = `<svg viewBox="0 0 12 18" width="12" height="18" fill="currentColor" aria-hidden="true">${[3, 9, 15].map(y => `<circle cx="3" cy="${y}" r="1.5"/><circle cx="9" cy="${y}" r="1.5"/>`).join('')}</svg>`;
+  b.onmousedown = e => e.preventDefault();
+  b.onpointerdown = e => {
+    if (e.button || drag) return;
+    const among = mode === 'command' && !e.shiftKey && picked().some(x => x.id === c.id);      // one of several: a drag moves all of them, and a click selects this one
+    if (!among) command(c.id, e.shiftKey);
+    b.setPointerCapture(e.pointerId);
+    drag = {ids: picked().map(x => x.id), y0: e.clientY, y: e.clientY, only: among ? c.id : null, on: false};
+  };
+  b.onpointermove = e => {
+    if (!drag) return;
+    drag.y = e.clientY;
+    if (!drag.on && Math.abs(drag.y - drag.y0) > 4) { drag.on = true; document.body.classList.add('dragging'); requestAnimationFrame(dragging); }
+    if (drag.on) aim();
+  };
+  b.onpointerup = () => { const d = drag; endDrag(); if (!d) return; if (d.on) moveTo(d.ids, d.at); else if (d.only) command(d.only); };
+  b.onpointercancel = b.onlostpointercapture = endDrag;
+  return b;
+}
+function aim() {                                      // the gap between two cells that is nearest to the pointer
+  const heads = cells.map((c, i) => i).filter(i => !cells[i].joined), box = i => view.get(cells[i].id).el.getBoundingClientRect();
+  const boxes = heads.map(i => ({left: box(i).left, width: box(i).width, top: box(i).top, bottom: box(tail(i)).bottom})), i = boxes.filter(r => (r.top + r.bottom) / 2 < drag.y).length, r = boxes[Math.min(i, boxes.length - 1)];
+  drag.at = cells.slice(0, heads[i] ?? cells.length).filter(c => !drag.ids.includes(c.id)).length;
+  line.hidden = false; line.style.cssText = `left:${r.left}px;width:${r.width}px;top:${(i < boxes.length ? r.top : r.bottom) - 1}px`;
+}
+function dragging() {                                 // near the top or the bottom of the window, the sheet scrolls
+  if (!drag?.on) return;
+  const top = $('#tools').getBoundingClientRect().bottom + 30, bottom = innerHeight - 50, d = drag.y < top ? drag.y - top : drag.y > bottom ? drag.y - bottom : 0;
+  if (d) { scrollBy(0, Math.max(-18, Math.min(18, d / 3))); aim(); }
+  requestAnimationFrame(dragging);
+}
+$('#sheet').addEventListener('mouseover', e => { const el = e.target.closest?.('.cell'), i = el ? index(el.dataset.id) : -1, top = i < 0 ? null : view.get(cells[head(i)].id).el; for (const x of document.querySelectorAll('.cell.near-grip')) if (x !== top) x.classList.remove('near-grip'); top?.classList.add('near-grip'); });      // the handle of a block is at its first line
+function endDrag() { drag = null; line.hidden = true; document.body.classList.remove('dragging'); }
+document.addEventListener('keydown', e => {           // before the line with the cursor sees the key
+  if (!name || $('#keys').open) return;
+  const done = () => { e.preventDefault(); e.stopPropagation(); };
+  if (drag) { done(); if (e.key === 'Escape') endDrag(); return; }
+  const a = document.activeElement, field = mode === 'edit' && a && view.get(last)?.el.contains(a) ? view.get(last).field : null;
+  if (!field && !(mode === 'command' && last && (a === document.body || a?.classList.contains('cell')))) return;
+  const k = e.key.toLowerCase();
+  if (withCommand(e) && !e.altKey && (k === 'z' || k === 'y' && !onMac)) {
+    if (field?.mode === 'latex') return;              // a \command that is being typed
+    done(); return k === 'y' || e.shiftKey ? redo() : undo();
+  }
+  if (withCommand(e) && !e.altKey && !e.shiftKey && k === 'a' && !field) { done(); anchor = cells[0].id; last = cells.at(-1).id; view.get(last).el.focus({preventScroll: true}); return mark(); }
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { if (!e.shiftKey) { done(); shift(e.key === 'ArrowUp' ? -1 : 1); } else if (e.key === 'ArrowDown') { done(); duplicate(); } }
+}, true);
 function target() { const c = cellOf(last); return c?.type === 'math' ? c : null; }
 function insert(latex) { const c = target(); if (!c) return; const f = view.get(c.id).field; focusField(f); f.insert(latex, {selectionMode: 'placeholder', format: 'latex'}); c.latex = f.value; view.get(c.id).el.classList.add('stale'); changed(); }
 function insertRef(id) {
@@ -411,6 +584,7 @@ const splitBold = t => {                              // bold Xw is bold X next 
 const typed = t => splitBold(t).replace(/\^\{((?:\\prime|\\doubleprime)+)\}/g, (_, p) => "'".repeat(p.length > 6 && p !== '\\prime' ? 2 : 1)).replace(/\\left\|\\left\||\\right\|\\right\||\\[lr]Vert|\\Vert|\|\|/g, '\u2016').replace(/\\coloneqq?/g, ':=').replace(/\\lbrack/g, '[').replace(/\\rbrack/g, ']').replace(/\\operatorname/g, '').replace(/\\mathsf\{T\}|\\top/g, 'T').replace(/\\left\.|\\[bB]igg?[lr]?(?![a-z])/g, '').replace(/\\(left|right|,|;|:|mathrm|htmlData\{[^}]*\})|[\s{}]/g, '');
 const bare = t => typed(t.replace(/\\partial/g, 'd')).replace(/\\cdot|\\times/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\\(ln|log|exp|sin|cos|tan)\(([a-zA-Z]|\\[a-zA-Z]+)\)(?=$|[-+=),:]|\\(ln|log|exp|sin|cos|tan))/g, '\\$1$2');      // ln L is ln(L)
 const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)(?=$|=|<|>|\\leq|\\geq)/g, '$1');      // brackets around a sum at the end of a side say nothing new
+const hidden = p => p.quiet && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows. Errors, verdicts, and plots are always shown
 const same = t => t.replace(/\\mathrm\{e\}/g, 'e').replace(/\\(left|right|cdot|,)|[\s{}]/g, '');
 function paint(r) {
   const v = view.get(r.id); if (!v?.out) return;
@@ -418,7 +592,7 @@ function paint(r) {
   v.num.textContent = r.num ? `(${r.num})` : '';
   const o = v.out, many = r.parts.length > 1; o.replaceChildren(); o.className = many ? 'many' : '';
   const dots = cellOf(r.id).latex.replace(/\\operatorname\{[^}]*\}|\\[a-zA-Z]+/g, ' '), spelled = /[a-zA-Z]{3,}/.test(dots);      // var is read as v·a·r, which is worth saying. 2ab is not
-  const source = (spelled ? typed : bare)(cellOf(r.id).latex);
+  const source = (spelled ? typed : bare)(cellOf(r.id).latex).replace(/;+$/, '');
   for (const p of r.parts) paintPart(r, p, o, many, source, spelled ? typed : bare);
   const p = r.parts[0]; if (!p) return;
   const more = Object.assign(document.createElement('div'), {className: 'more'}); o.append(more);
@@ -427,6 +601,7 @@ function paint(r) {
   const next = f => { const c = add('math', r.id, {latex: `\\operatorname{${f}}\\left(${ref}\\right)`}); evaluate(); focus(c.id); };
   if (r.num && !p.error && ['s', 'm', 'eq'].includes(p.ty)) for (const f of ['simplify', 'expand', 'factor']) act(f, () => next(f));
   if (r.num && p.ty === 'eq') act('solve', () => next('solve'));
+  if (r.parts.some(p => hidden(p) && p.tex)) act(v.open ? 'hide result' : 'show result', () => { v.open = !v.open; paint(r); });
   if (r.parts.some(p => p.tex)) act('copy LaTeX', () => navigator.clipboard.writeText(r.parts.filter(p => p.tex).map(p => p.tex).join(', ')).then(() => say('Copied.')));
   if (r.parts.some(p => p.code)) act('SymPy code', () => { const old = o.querySelector('pre'); if (old) old.remove(); else { const c = document.createElement('pre'); c.textContent = r.parts.map(p => p.code).filter(Boolean).join('\n'); o.append(c); } });
 }
@@ -451,13 +626,17 @@ function paintPart(r, p, o, many, source, typed) {
       b.onmousedown = e => e.preventDefault();
       b.onclick = () => {
         const c = cellOf(r.id), back = mode === 'edit' && last !== r.id && view.has(last) ? view.get(last).field : null;      // go on in the line where the cursor was
-        if (ch.insertBefore) add('math', r.id, {latex: ch.insertBefore}, true);
+        atOnce(() => {
+        if (ch.insertBefore) add('math', r.id, {latex: ch.insertBefore, joined: c.joined}, true);
         if (ch.replace) { c.latex = ch.replace; view.get(r.id).field.setValue(ch.replace, {silenceNotifications: true}); c.latex = view.get(r.id).field.value; }
-        changed(); evaluate(); if (!back) focus(r.id); else if (!back.contains(document.activeElement) && document.activeElement !== back) focus(last);
+        changed(); });
+        evaluate(); if (!back) focus(r.id); else if (!back.contains(document.activeElement) && document.activeElement !== back) focus(last);
       };
       row.append(b);
     }
     if (row.children.length) d.append(row);
+  } else if (hidden(p) && !view.get(r.id).open) {
+    return;
   } else if (p.checks) {
     if (put) numbered(put.tex);
     const said = {true: 'True', false: 'Not always true:', open: 'Not proved.'};
@@ -551,7 +730,7 @@ async function again() {
   evaluate(); if (dirty) save();
 }
 
-function changed() { dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
+function changed(how) { shape(); record(how); dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
 let saving = Promise.resolve(true);
 const save = () => (saving = saving.then(write, write));      // one at a time. Resolves to false when work is not on disk
 let visit = 0;                                      // counts the sheets that were opened. An answer about an earlier one must not change the one on the page
@@ -560,7 +739,7 @@ async function write() {
   if (!dirty || !name) return !dirty;
   dirty = false;
   const mine = visit, sent = {name, cells, meta, stamp: stampNow};
-  const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => p.tex || p.plot).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
+  const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => (p.tex || p.plot) && !hidden(p)).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
   try {
     const r = await api('/api/save', {...sent, results}), j = await r.json();
     if (r.status === 409) {
@@ -613,8 +792,8 @@ async function list() {
 function load(cs, n, st, m = {}, place = '') {
   visit++; touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
-  view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false;
-  anchor = last = null; gone.length = 0;
+  view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false; shape();
+  anchor = last = null; endDrag(); forget();
   setTimeout(() => {      // the cursor stays in the name of the sheet when that is being typed already
     if (name !== n || !cells.length) return; evaluate(); if (document.activeElement === $('#name')) return editing(cells[0].id); cells.some(c => c.type !== 'math' || c.latex) ? command(cells[0].id) : focus(cells[0].id); }, 60);
 }
@@ -637,7 +816,7 @@ const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' +
 let items = [], order = JSON.parse(sessionStorage.order ?? '{"by":"opened","down":true}');
 async function library() {
   if (name && !await leave()) return stay();
-  visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); gone.length = 0; renaming = false;
+  visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); endDrag(); forget(); renaming = false;
   document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
   await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
 }
@@ -720,7 +899,7 @@ for (const [title, latex, face] of palette) {
 }
 for (const b of document.querySelectorAll('#tools > button')) b.onmousedown = e => e.preventDefault();
 for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => focus(add(b.dataset.add).id);
-$('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal(); $('#numbers').onclick = toggleNumbers; showNumbers();
+$('#undo').onclick = () => undo(true); $('#redo').onclick = () => redo(true); $('#bold').onclick = bold; $('#ref').onclick = askRef; $('#help').onclick = () => $('#keys').showModal(); $('#numbers').onclick = toggleNumbers; showNumbers();
 $('#update').onclick = async () => { if (await leave()) { dirty = false; location.reload(); } };
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
 $('#name').onkeydown = e => { if (e.key === 'Escape') showName(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); command(last); } };

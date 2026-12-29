@@ -1,0 +1,43 @@
+// Several lines in one block: made with Shift+Return, joined, split, moved, copied, deleted, undone, and saved. Usage: node blocks.mjs <playwright dir> <url> <out dir>
+import {launch, cmd, patience} from './engine.mjs';
+const [,, dir, url, out] = process.argv, b = await launch(dir), p = await b.newPage({viewport: {width: 1400, height: 900}}); p.setDefaultTimeout(8000 * patience);
+let bad = 0; const errs = []; p.on('pageerror', e => errs.push(e.stack || e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+const is = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', n, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
+const type = async s => { await p.keyboard.type(s, {delay: 40}); await p.waitForTimeout(60); }, k = async (...ks) => { for (const x of ks) await p.keyboard.press(x); };
+const Z = cmd + '+z', Y = cmd + '+Shift+z';
+const calm = async () => { await p.waitForTimeout(350); await p.waitForFunction(() => !document.querySelector('.stale') && !/Working/.test(document.querySelector('#status').textContent), null, {timeout: 30000}); };
+const src = () => p.evaluate(() => sheet.cells.map(c => c.type === 'math' ? sheet.view.get(c.id).field.value : 'T:' + c.text));
+const at = () => p.evaluate(() => [sheet.mode, ...[...document.querySelectorAll('.cell')].flatMap((e, i) => (sheet.mode === 'command' ? e.classList.contains('sel') : e.classList.contains('cur')) ? [i] : [])]);
+const sound = () => p.evaluate(() => { const ids = sheet.cells.map(c => c.id).join(), dom = [...document.querySelectorAll('.cell')].map(e => e.dataset.id).join(); return ids === dom && sheet.view.size === sheet.cells.length && sheet.cells.every(c => c.type !== 'math' || sheet.view.get(c.id).field.value === c.latex); });
+const outs = () => p.evaluate(() => sheet.cells.map(c => { const o = sheet.view.get(c.id).out; return o ? o.querySelectorAll('.out,.check,.err,.plot').length : -1; }));
+const newSheet = async () => { const id = await p.evaluate(() => sheet.cells[0]?.id ?? ''); await p.click('#new'); await p.waitForFunction(id => sheet.cells[0] && sheet.cells[0].id !== id, id); await p.waitForTimeout(300); };
+const lines = async (...ls) => { for (const l of ls) { await type(l); await k('Enter'); } };
+const off = () => p.evaluate(() => ['#undo', '#redo'].map(s => document.querySelector(s).getAttribute('aria-disabled')));
+const J = () => p.evaluate(() => sheet.cells.map(c => c.joined ? 1 : 0).join('')), all = async () => [(await src()).join(' '), await J()];
+const said = () => p.evaluate(() => sheet.cells.map(c => { const r = sheet.view.get(c.id).res; return [r?.num ?? 0, (r?.parts ?? []).map(x => x.checks ? x.checks.map(k => k.status).join() : x.error ? 'error' : x.tex ?? x.kind).join()].join(':'); }));
+await p.goto(url); await p.waitForFunction(() => window.sheet); await newSheet();
+
+await type('(x+1)^2'); await k('Shift+Enter'); is('Shift Return adds a line to the block', [await J(), await at()], ['01', ['edit', 1]]);
+await type('=x^2+2x+1'); await k('Shift+Enter'); await type('=x^2+2x'); await k('Shift+Enter'); await type('a:=2;'); await k('Enter'); is('Return leaves the block', [await J(), await at()], ['01110', ['edit', 4]]); await type('7'); await k('Escape'); await calm();
+is('each line has its own number and verdict', (await said()).map(x => x.replace(/:.*tex.*/, '')).slice(1), ['2:true', '3:false', '4:2', '5:7']); await k('k'); await p.screenshot({path: out + '/block.png'});
+is('a block is selected as one', await at(), ['command', 0, 1, 2, 3]); is('one handle', await p.evaluate(() => [...document.querySelectorAll('.block .grip')].filter(g => g.offsetParent !== null).length), 1);
+await k('j'); is('and passed in one step', await at(), ['command', 4]); await k('Alt+ArrowUp'); is('a cell moves past the whole block', await J(), '00111'); await k('Alt+ArrowDown'); is('and back', await J(), '01110');
+await k('k', 'Alt+ArrowDown'); is('a block moves as one', [await J(), await at()], ['00111', ['command', 1, 2, 3, 4]]); await k('z'); is('undo that', await J(), '01110');
+await k('Alt+Shift+ArrowDown'); is('a copy is a block of its own', [await J(), await at()], ['011101110', ['command', 4, 5, 6, 7]]); await k('d', 'd'); is('deleted as one', await J(), '01110'); await k('z', 'z'); is('undone', await J(), '01110');
+await p.evaluate(() => sheet.save()); await p.reload(); await p.waitForSelector('math-field'); await calm(); is('blocks are saved', [await J(), await p.evaluate(() => document.querySelectorAll('.cell.joined').length)], ['01110', 3]);
+
+await newSheet(); await type('a'); await k('Shift+Enter'); await type('b'); await k('Shift+Enter'); await type('c'); await k('Enter'); await type('d'); await k('Enter'); await type('e');
+await p.evaluate(() => sheet.focus(sheet.cells[1].id)); await k('Alt+ArrowUp'); is('a line moves inside its block', [await all(), await at()], [['b a c d e', '01100'], ['edit', 0]]); await k('Alt+ArrowUp'); is('and not out of it', await all(), ['b a c d e', '01100']); await k('Alt+ArrowDown', 'Alt+ArrowDown', 'Alt+ArrowDown'); is('nor below', await all(), ['a c b d e', '01100']); await k(Z, Z, Z); is('undone line by line', await all(), ['a b c d e', '01100']);
+await p.evaluate(() => sheet.focus(sheet.cells[1].id)); await k('Home', 'Backspace'); is('Backspace at the start splits', [await all(), await at()], [['a b c d e', '00100'], ['edit', 1]]); await k(Z); is('undo the split', await J(), '01100');
+await p.evaluate(() => sheet.focus(sheet.cells[1].id)); await k('End', 'Shift+Enter'); is('a line in the middle', await J(), '011100'); await k('Backspace'); is('an empty one goes away', [await all(), await at()], [['a b c d e', '01100'], ['edit', 1]]);
+await p.evaluate(() => sheet.focus(sheet.cells[1].id)); await k('Alt+Enter'); is('Option Return makes a cell below the block', [await J(), await at()], ['011000', ['edit', 3]]); await k(Z);
+await p.evaluate(() => sheet.focus(sheet.cells[1].id)); await k('Alt+Shift+ArrowDown'); is('a line is duplicated inside', await all(), ['a b b c d e', '011100']); await k(Z);
+await k('Escape', 'a'); is('A adds above the block', await J(), '001100'); await k('z'); await p.evaluate(() => sheet.command(sheet.cells[3].id)); await k('Shift+M'); is('Shift M joins with the next', [await J(), await at()], ['01101', ['command', 3, 4]]);
+await k('Shift+K', 'Shift+M'); is('and joins what is selected', [await J(), await at()], ['01111', ['command', 0, 1, 2, 3, 4]]); await k('Shift+M'); is('nothing below', await J(), '01111'); await k('z', 'z'); is('undo the joins', await J(), '01100');
+await p.evaluate(() => sheet.command(sheet.cells[0].id)); await k('x', 'v'); is('cut and paste keeps a block', await all(), ['d a b c e', '00110']); await k('Alt+Shift+ArrowDown'); is('a copied block keeps its order', await all(), ['d a b c a b c e', '00110110']); await k('z', 'z', 'z'); is('undo the cut', await all(), ['a b c d e', '01100']);
+await p.evaluate(() => sheet.focus(sheet.cells[3].id)); await k('Shift+Enter'); await type('f'); is('a second block below', await J(), '011010'); await p.evaluate(() => sheet.focus(sheet.cells[3].id)); for (let i = 0; i < 2; i++) await k('End', 'Backspace'); is('its first line deleted: the rest does not join the block above', await all(), ['a b c f e', '01100']);
+const g = async (i, j, end) => { const a = await p.locator('.cell').nth(i).locator('.grip').boundingBox(), c = await p.locator('.cell').nth(j).boundingBox(); await p.mouse.move(a.x + 8, a.y + 15); await p.mouse.down(); await p.mouse.move(a.x + 8, end ? c.y + c.height - 3 : c.y + 3, {steps: 5}); await p.mouse.up(); };
+await k('Escape', 'j', 'k'); await g(4, 1); is('nothing is dropped inside a block', await all(), ['e a b c f', '00110']); await g(1, 4, true); is('a block is dragged as one', await all(), ['e f a b c', '00011']);
+await p.evaluate(() => sheet.command(sheet.cells[2].id)); await k('m'); is('text is not joined', await J(), '00000'); await k('z'); is('undo', await J(), '00011'); is('sound', await sound(), true);
+await newSheet(); await type('x^2'); await k('Shift+Enter'); await type('sqrt(x)=1'); await k('Enter'); await calm(); const button = p.locator('.err button').first(); if (await button.count()) { await button.click(); await calm(); } is('page and cells agree', await sound(), true);
+is('no page errors', errs, []); await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS'); process.exit(+!!bad);

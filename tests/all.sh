@@ -19,9 +19,10 @@ cd "$PWD"; SYCAMORE_SECONDS=4 SYCAMORE_DIR="$T/s7" SYCAMORE_PORT=7457 nohup "$PY
 X
   run keys node tests/keys.mjs "$PW" ${u}1/ "$T"; run browser node tests/browser.mjs "$PW" ${u}2/ "$T"; run browser2 node tests/browser2.mjs "$PW" ${u}3/ "$T"
   run files node tests/files.mjs "$PW" ${u}4/ "$T" "$T/s4"; run library node tests/library.mjs "$PW" ${u}9/ "$T" "$T/s9"; run numbers node tests/numbers.mjs "$PW" ${u}8/
+  run undo node tests/undo.mjs "$PW" ${u}5/ "$T"
   wait $W; W=                                     # a dozen browsers at once are too many
   for k in 1 2 3; do run typing$k node tests/typing.mjs "$PW" ${u}8/ $k/3; done; run verdicts node tests/verdicts.mjs "$PW" ${u}8/
-  run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
+  run blocks node tests/blocks.mjs "$PW" ${u}1/ "$T"; run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
   run slow node tests/slow.mjs "$PW" ${u}0/ "$T/s0"; run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
   wait $W; W=                                     # these depend on time, so the math must not compete with them
 fi
@@ -31,7 +32,7 @@ if [ "${PART:-math}" = math ]; then
   wait $W; W=; for k in $(seq 0 $((parts - 1))); do run numbers$k "$PY" tests/substituted.py $k $parts; done
 fi
 if [ "${PART:-rest}" = rest ]; then
-  run contained "$PY" tests/contained.py
+  run contained "$PY" tests/contained.py; run hidden "$PY" tests/hidden.py
   "$PY" tests/examples.py "$T/nb" > /dev/null
   run jupyter bash -c "cd '$T/nb' && for f in *.sycamore; do mv \"\$f\" \"\${f%.sycamore}.ipynb\"; done && uvx --quiet --from nbconvert --with ipykernel --with sympy==1.14.0 jupyter-nbconvert --to notebook --execute --output-dir out Example*.ipynb"
 fi

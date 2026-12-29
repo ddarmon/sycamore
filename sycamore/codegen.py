@@ -3060,8 +3060,9 @@ def unwrap(toks):
 
 
 def statements(src):
-    """Split a line such as  a := 1, b := 2; x, y in R  into its statements (lists of tokens)."""
-    return [st for chunk in split(lex(src), {";"})[0] if chunk for st in listed(chunk, src)]
+    """Split a line such as  a := 1, b := 2; x, y in R  into its statements: (tokens, whether a semicolon follows, which hides the results before it)."""
+    chunks, ends = split(lex(src), {";"})
+    return [(st, i < len(ends)) for i, chunk in enumerate(chunks) if chunk for st in listed(chunk, src)]
 
 
 TAKEN = ("let", "assume", "suppose", "given", "where", "with", "assume that", "suppose that", "given that")
@@ -3152,7 +3153,7 @@ def intended(env, pid, labels, src):
     """The names that a line with an error was to define, as (key, name). Without them, b would be taken for a free letter after b := √ with an empty root."""
     lines, out = [], {}
     try:
-        lines = [opening(t, False)[0] for t in statements(re.sub(r"\\placeholder\{[^{}]*\}", "0", src))]
+        lines = [opening(t, False)[0] for t, _ in statements(re.sub(r"\\placeholder\{[^{}]*\}", "0", src))]
     except Exception:
         for i, chunk in enumerate(src.split(":=")[:-1]):        # what stands before each :=, for the later ones without the value of the one before
             for piece in (chunk, re.split("[,;]", chunk)[-1])[::-1 if i else 1]:
@@ -3205,7 +3206,7 @@ def compile_sheet(cells, labels, extra=None):
                     env.defs[k] = Def("broken", ver=env.tick(), cell=c["id"], tex=x, uses={}, free={})
                 continue
             many, lead = len(stmts) > 1, False
-            for i, toks in enumerate(stmts):
+            for i, (toks, hide) in enumerate(stmts):
                 pid = f"{c['id']}.{i}" if many else c["id"]
                 try:
                     toks, lead = opening(toks, lead)
@@ -3262,6 +3263,7 @@ def compile_sheet(cells, labels, extra=None):
                     elif many:
                         env.prev = None
                 r["id"] = pid
+                r["quiet"] = hide and r.get("kind") == "value" and r["ty"] not in ("eq", "plot")      # a verdict is never hidden, and neither is a plot
                 cell["parts"].append(r)
             ask = [ch for r in cell["parts"] for ch in r.get("choices", []) if "define" in ch]
             if len(ask) > 1:
