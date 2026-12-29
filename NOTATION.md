@@ -90,6 +90,7 @@ A line that starts with `=` continues the line above. Lines can be joined into o
 | `\partial \ell/\partial \sigma^2` | the derivative with respect to σ², which is the derivative with respect to σ divided by 2σ |
 | `\sum_i x_i` with a letter as its limit | stays a sum, and is simplified by rules that hold for every length. When a result needs k ≤ n, a note says that this is taken to be so |
 | `\mathbf{x}_i \in \mathbb{R}^d` | every 𝐱ᵢ is a vector. See "Sums over samples" |
+| `\mathbf{A}^T`, `\mathbf{A}^\top`, `\mathbf{A}^{\mathsf{T}}`, `\mathbf{A}^{-T}` | transpose. However it is typed, the page writes it as `\top` once the line has been read. After a number, `T` is an ordinary exponent, as in `2^T` |
 | `\mathbf{I}`, `\mathbf{0}`, `\mathbf{1}` | identity, zeros, ones, of the size that fits. Where no size fits, as in 1ᵀ1, write `\mathbf{1}_n` |
 
 Sizes can be numbers or letters. With letters, a result holds for every size.

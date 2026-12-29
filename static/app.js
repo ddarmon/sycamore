@@ -48,7 +48,7 @@ Object.assign(words, {'*': '\\cdot', '<=': '\\leq', '>=': '\\geq', '!=': '\\neq'
   sum: '\\sum_{#?}^{#?}', prod: '\\prod_{#?}^{#?}', int: '\\int_{#?}^{#?}', integral: '\\int', lim: '\\lim_{#?}', nabla: '\\nabla_{#?}', grad: '\\nabla_{#?}',
   ell: '\\ell', propto: '\\propto', mapsto: '\\mapsto', choose: '\\operatorname{choose}', eps: '\\epsilon', oslash: '\\oslash', odot: '\\odot', times: '\\times', SS: {after: 'relop', value: '\\mathbb{S}'}, sim: '\\sim', iid: '\\overset{\\mathrm{iid}}{\\sim}', ind: '\\overset{\\mathrm{ind}}{\\sim}', perp: '\\perp', cap: '\\cap', cup: '\\cup', partial: '\\partial', ddx: '\\frac{d}{dx}', dx: '\\,dx', dy: '\\,dy', dt: '\\,dt', dz: '\\,dz', times: '\\times'});
 
-const palette = [['a/b', '\\frac{#@}{#?}', '\\tfrac{a}{b}'], ['√', '\\sqrt{#?}', '\\sqrt{x}'], ['hat', '\\hat{#?}', '\\hat{x}'], ['transpose', '#@^{\\mathsf{T}}', '\\mathbf{a}^{\\mathsf{T}}'],
+const palette = [['a/b', '\\frac{#@}{#?}', '\\tfrac{a}{b}'], ['√', '\\sqrt{#?}', '\\sqrt{x}'], ['hat', '\\hat{#?}', '\\hat{x}'], ['transpose', '#@^{\\top}', '\\mathbf{a}^{\\top}'],
   ['integral', '\\int_{#?}^{#?}#?\\,dx', '\\int'], ['sum', '\\sum_{k=1}^{n}#?', '\\sum'], ['derivative', '\\frac{d}{dx}\\left(#?\\right)', '\\tfrac{d}{dx}'],
   ['gradient', '\\nabla_{\\mathbf{w}}\\left(#?\\right)', '\\nabla'], ['norm', '\\left\\lVert #?\\right\\rVert', '\\lVert x\\rVert'], ['entry-by-entry product', '\\odot', '\\odot'], ['real numbers', '\\in\\mathbb{R}', '\\in\\mathbb{R}'],
   ['2-vector', '\\begin{bmatrix}#?\\\\#?\\end{bmatrix}', '\\left[{:}\\right]'], ['2 by 2 matrix', '\\begin{bmatrix}#?&#?\\\\#?&#?\\end{bmatrix}', '\\left[::\\right]']];
@@ -60,12 +60,16 @@ const say = s => { $('#status').textContent = s; };
 const longNames = () => Object.fromEntries(cells.flatMap(c => [...(c.latex ?? '').matchAll(/\\mathrm\{([a-zA-Z]{2,})\}\s*(?:\\left\([^:=]*?\\right\))?\s*:=/g)]).map(m => [m[1], `\\mathrm{${m[1]}}`]));      // KL is typed as KL once it is defined
 const cellOf = id => cells.find(c => c.id === id);
 
+// A transpose in text looks as it does in math. Nothing in a text says what a letter is, so this goes by bold: X^T and (A+B)^T, but not f(x)^T, (x^T y)^T, or the T of a sum.
+const T = String.raw`\s*\^\s*(?:\{\s*(-?)\s*(?:T|\\(?:mathsf|mathrm|mathbf)\s*\{?\s*T\s*\}?|\\intercal|\\top)\s*\}|T|\\(?:mathsf|mathrm|mathbf)\s*\{\s*T\s*\}|\\(?:intercal|top)(?![a-zA-Z]))`;
+const boldT = RegExp(String.raw`((?<!_\s*\{?\s*)\\(?:mathbf|boldsymbol|bm)\s*\{[^{}]*\}\}?(?:_(?:\{[^{}]*\}|\w))?)` + T, 'g'), bracketT = RegExp(String.raw`((?<![a-zA-Z}\])]\s*)(?:\\left\s*)?\(((?:[^()]|\([^()]*\))*)\))` + T, 'g');
+const upright = s => s.replace(boldT, (m, base, minus) => `${base}^{${minus ?? ''}\\top}`).replace(bracketT, (m, base, inside, minus) => /\\(mathbf|boldsymbol|bm)\b/.test(inside) && !/\\top|\\cdot|\\[lr]?Vert/.test(inside) ? `${base}^{${minus ?? ''}\\top}` : m);
 // Formulas in text, \[ \] and $$ $$, \( \) and $ $, and code, in which none of these count. \\[2pt] is a line break inside a formula.
 const MATH = /(?<!\\)\\\[([^]+?)\\\]|\$\$([^$]+)\$\$|(?<!\\)\\\(([^]+?)\\\)|\$([^$\n]+)\$|`([^`]+)`/g;
 function prose(src) {
   const inline = s => {
     const keep = [];
-    s = s.replace(MATH, (m, d1, d2, i1, i2, c) => { const d = d1 ?? d2; keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(d ?? i1 ?? i2, d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
+    s = s.replace(MATH, (m, d1, d2, i1, i2, c) => { const d = d1 ?? d2; keep.push(c !== undefined ? `<code>${esc(c)}</code>` : tex(upright(d ?? i1 ?? i2), d === undefined)); return `\u0001${keep.length - 1}\u0001`; });
     s = esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
     return s.replace(/\u0001(\d+)\u0001([.,;:!?)\]]*)/g, (m, k, end) => end ? `<span class="whole">${keep[k]}${end}</span>` : keep[k]);      // a period stays on the line of its formula
   };
@@ -419,7 +423,7 @@ function remove(ids, edit = false) {
 // ---- undo and redo. One history for the whole sheet: typing, adding, deleting, moving, and changing the type of a cell.
 // A state is a list of copies of the cells, and states share the copies that did not change. ⌘Z takes back one step, and the button all that was typed in one go.
 let now = [], past = [], future = [], holding = 0, runs = 0, lastEdit = 0;
-const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}');      // the page keeps the n in (n) up to date by itself
+const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}').replace(/\\(?:mathbf|mathsf|mathrm)\{T\}|\\intercal|\\top/g, 'T').replace(/\^\{(T|\{T\})\}/g, '^T');      // the page keeps the n in (n), and how a transpose is written, up to date by itself
 const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && unnumbered(a.latex) === unnumbered(b.latex);
 const place = (id, pos) => { const s = now.find(s => s.id === id); if (s) s.pos = pos; };      // where the cursor was, to put it back there
 function record({fresh = true, moved} = {}) {
@@ -625,7 +629,7 @@ function paint(r) {
   v.num.textContent = r.num ? `(${r.num})` : '';
   const o = v.out, many = r.parts.length > 1; o.replaceChildren(); o.className = many ? 'many' : '';
   const dots = cellOf(r.id).latex.replace(/\\operatorname\{[^}]*\}|\\[a-zA-Z]+/g, ' '), spelled = /[a-zA-Z]{3,}/.test(dots);      // var is read as v·a·r, which is worth saying. 2ab is not
-  const source = (spelled ? typed : bare)(cellOf(r.id).latex).replace(/;+$/, '');
+  const source = (spelled ? typed : bare)(r.top ?? cellOf(r.id).latex).replace(/;+$/, '');
   for (const p of r.parts) paintPart(r, p, o, many, source, spelled ? typed : bare);
   const p = r.parts[0]; if (!p) return;
   const more = Object.assign(document.createElement('div'), {className: 'more'}); o.append(more);
@@ -731,10 +735,10 @@ function graph(g) {
   return root;
 }
 
-function renumber() {   // keep the (n) shown inside formulas in step with the sheet, but leave the line being typed alone
+function renumber() {   // keep the (n) shown inside formulas, and the look of a transpose, in step with the sheet, but leave the line being typed alone
   for (const c of cells) {
-    if (c.type !== 'math' || !c.latex.includes('\\htmlData') || view.get(c.id).field.hasFocus()) continue;
-    const now = c.latex.replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
+    if (c.type !== 'math' || view.get(c.id).field.hasFocus()) continue;
+    const {from, to} = view.get(c.id).top ?? {}, now = (to && c.latex === from ? to : c.latex).replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
     if (now !== c.latex) { c.latex = now; view.get(c.id).field.setValue(now, {silenceNotifications: true}); }
   }
 }
@@ -757,7 +761,7 @@ async function evaluate(quiet = false) {
       if (mine !== turn) return clearTimeout(slow);
       buf += dec.decode(value || new Uint8Array(), {stream: !done});
       const lines = buf.split('\n'); buf = lines.pop();
-      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); if (cellOf(x.id)?.latex?.replace(/\s/g, '') === sent.find(s => s.id === x.id).latex?.replace(/\s/g, '')) paint(x); }
+      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); const from = sent.find(s => s.id === x.id).latex; if (cellOf(x.id)?.latex?.replace(/\s/g, '') === from?.replace(/\s/g, '')) { view.get(x.id).top = {from, to: x.top}; paint(x); } }
       if (done) break;
     }
     clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();

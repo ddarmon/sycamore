@@ -101,7 +101,7 @@ CASES = {
  "a new variable is not independent": [(r"X,Y\overset{\mathrm{iid}}{\sim}P", D), (r"\operatorname{E}[XY]=\operatorname{E}[X]\operatorname{E}[Y]", "true"), (r"X\sim P", D), (r"\operatorname{E}[XY]=\operatorname{E}[X]\operatorname{E}[Y]", "false")],
  "practice sheets": [(r"x^2=\placeholder{}", R), (r"(x+1)^2=\frac{\placeholder{}}{2}", R), (r"\ln\operatorname{E}[c]", R)],
  "symmetric gradients": [(r"\mathbf{A}\in\mathbb{S}^2", D), (r"\mathbf{a}\in\mathbb{R}^2", D), (r"\nabla_{\mathbf{A}}(\mathbf{a}^{\mathsf T}\mathbf{A}\mathbf{a})", "ERROR*"), (r"\mathbf{a}^{\odot\frac12}", None), (r"\sqrt{\mathbf{a}}", None)],
- "sizes with a dot": [(r"\mathbf{X}\in\mathbb{R}^{n\cdot d}", D), (r"\mathbf{X}^{\mathsf T}\mathbf{X}", r"\mathbf{X}^{\mathsf{T}}\mathbf{X}")],
+ "sizes with a dot": [(r"\mathbf{X}\in\mathbb{R}^{n\cdot d}", D), (r"\mathbf{X}^{\mathsf T}\mathbf{X}", r"\mathbf{X}^{\top}\mathbf{X}")],
  "interval ends later": [(r"v\in(a,1)", D), (r"a:=0", "0"), (r"|v|=v", "true")],
  "several at once": [(r"a:=1;b:=2,c:=3", "1 | 2 | 3"), (r"a+b+c", "6"), (r"x,y\in\mathbb{R}", D), (r"\theta_1,\theta_2", r"\theta_{1} | \theta_{2}")],
  # ---- commands

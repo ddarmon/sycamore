@@ -431,12 +431,12 @@ def veiled(w):
 
 def rows(name, d, n, sign=""):
     """The matrix with the rows x_1, ..., x_n."""
-    return Letter(rf"\left[{name}_1\;\cdots\;{name}_{{{tex(n)}}}\right]^{{\mathsf{{T}}}}", "@" + name, n, d, False, False, False, None, sign)
+    return Letter(rf"\left[{name}_1\;\cdots\;{name}_{{{tex(n)}}}\right]^{{\top}}", "@" + name, n, d, False, False, False, None, sign)
 
 
 def hidden_list(name, n, sign=""):
     """The vector of the numbers y_1, ..., y_n."""
-    return Letter(rf"\left[{name}_1\;\cdots\;{name}_{{{tex(n)}}}\right]^{{\mathsf{{T}}}}", name, n, sp.Integer(1), False, False, False, None, sign)
+    return Letter(rf"\left[{name}_1\;\cdots\;{name}_{{{tex(n)}}}\right]^{{\top}}", name, n, sp.Integer(1), False, False, False, None, sign)
 
 
 def unit(i):
@@ -478,7 +478,7 @@ def vector_sum(f, name, lo, hi):
         raise MathError("A sum over vectors has to go from 1 to a letter, as in $\\sum_{i=1}^{n}$.")
     i = Running(name, hi)
     e = unit(i)
-    no = MathError("I cannot take this sum over vectors. I can do it when each term is a number, a vector, or a matrix in which the vectors with this subscript appear at most twice, as in $c_i\\mathbf{x}_i\\mathbf{x}_i^{\\mathsf{T}}$.")
+    no = MathError("I cannot take this sum over vectors. I can do it when each term is a number, a vector, or a matrix in which the vectors with this subscript appear at most twice, as in $c_i\\mathbf{x}_i\\mathbf{x}_i^{\\top}$.")
 
     def count(w):
         return sum(l.name == e.name for l in w)
@@ -567,7 +567,7 @@ def entry_text(w, tight=False):
         return s + wtex(w[1:]) if len(w) > 1 else s
     if veil(l) and not l.t:
         name = l.plain[1:] if l.plain.startswith("@") else l.plain
-        s = f"{name}_{{{BOUND}}}" + (r"^{\mathsf{T}}" if l.plain.startswith("@") else "") + wtex(w[1:])
+        s = f"{name}_{{{BOUND}}}" + (r"^{\top}" if l.plain.startswith("@") else "") + wtex(w[1:])
         return rf"\left({s}\right)" if tight and len(w) > 1 else s
     if len(w) == 1 and l.c == 1:
         return f"{l.plain}_{{{BOUND}}}"
@@ -600,12 +600,12 @@ def sum_text(w):
     (a, na), (b, nb) = column_text(w[:cut]), column_text(turn(w[q:end]))
     if a is None or b is None:
         return letters_text(w)
-    b = b if nb else b + r"^{\mathsf{T}}" if len(w[q:end]) == 1 else entry_text(w[q:end])
+    b = b if nb else b + r"^{\top}" if len(w[q:end]) == 1 else entry_text(w[q:end])
     nums, vecs = here + [s for s, k in ((a, na), (b, nb)) if k], [s for s, k in ((a, na), (b, nb)) if not k]
     if vecs and vecs == [a] or not vecs or vecs == [b] or len(vecs) == 2:
         nums = [s for s in nums if s != "1"]
         if len(nums + vecs) > 1:
-            nums = [rf"\left({s}\right)" if "mathsf{T}" in s and not s.startswith(r"\left(") and not whole(s) else s for s in nums]
+            nums = [rf"\left({s}\right)" if "^{\\top}" in s and not s.startswith(r"\left(") and not whole(s) else s for s in nums]
             nums = [nums[0] + "^{2}"] if len(nums) == 2 and nums[0] == nums[1] else nums
         s = rf"{OPEN}\sum_{{{BOUND}=1}}^{{{tex(n)}}}" + ("".join(nums + vecs) or "1") + SHUT
         return s if end == len(w) else rf"\left({s}\right)" + (sum_text(w[end:]) if veiled(w[end:]) else wtex(w[end:]))
@@ -635,9 +635,9 @@ def letters_text(w):
     out = ""
     for l in w:
         if veil(l):
-            out += l.name[:-len(r"^{\mathsf{T}}")] if l.t and l.name.endswith(r"^{\mathsf{T}}") else l.name
+            out += l.name[:-len(r"^{\top}")] if l.t and l.name.endswith(r"^{\top}") else l.name
             continue
-        sup = "-" * l.inv + (r"\mathsf{T}" if l.t else "1" if l.inv else "")
+        sup = "-" * l.inv + (r"\top" if l.t else "1" if l.inv else "")
         out += (rf"\left({l.name}\right)" if sup and "^" in l.name and (not l.node or not l.name.startswith(r"\left(")) else l.name) + (f"^{{{sup}}}" if sup else "")
     return out
 
@@ -697,7 +697,7 @@ def trace_text(w):
         c, t = (entry_text(t[:1], True), t[1:]) if t[0].node and t[0].node[0] == "diag" else ("", t)
         if len(t) > 1 and veil(t[0]) and not t[0].t and veil(t[-1]) and t[-1].t and not veiled(t[1:-1]):
             name, last = f"{t[0].plain[1:]}_{{{BOUND}}}", f"{t[-1].plain[1:]}_{{{BOUND}}}"
-            return rf"{OPEN}\sum_{{{BOUND}=1}}^{{{tex(t[0].r)}}}{c}" + (rf"\left\lVert {name}\right\rVert^{{2}}" if len(t) == 2 and name == last else name + r"^{\mathsf{T}}" + letters_text(t[1:-1]) + last) + SHUT
+            return rf"{OPEN}\sum_{{{BOUND}=1}}^{{{tex(t[0].r)}}}{c}" + (rf"\left\lVert {name}\right\rVert^{{2}}" if len(t) == 2 and name == last else name + r"^{\top}" + letters_text(t[1:-1]) + last) + SHUT
     return None
 
 
@@ -939,7 +939,7 @@ class Ones:
     r = c = shape
 
     def latex(self):
-        return ("" if self.k == 1 else "-" if self.k == -1 else rf"\left({tex(self.k)}\right)" if self.k.is_Add else tex(self.k) + r"\,") + r"\mathbf{1}" + r"^{\mathsf{T}}" * self.t
+        return ("" if self.k == 1 else "-" if self.k == -1 else rf"\left({tex(self.k)}\right)" if self.k.is_Add else tex(self.k) + r"\,") + r"\mathbf{1}" + r"^{\top}" * self.t
 
     _repr_latex_ = lambda self: with_letters(f"${self.latex()}$")
 
@@ -1266,7 +1266,7 @@ def add_entries(e, r):
             out += k * inner((turn(ws[1]) if len(ws) == 2 else (flip(ones(r)),)) + ws[0])
         else:
             bare = [f for f in sp.Mul.make_args(g) if isinstance(f, Slot)][:1]
-            name = rf"{OPEN}\sum_{{{BOUND}=1}}^{{{tex(r)}}}" + etex(g, True) + SHUT if any(veiled(s.word) for s in slots(g)) else (wtex(turn(bare[0].word)) + etex(g / bare[0], True)) if bare else r"\mathbf{1}^{\mathsf{T}}" + etex(g, True)
+            name = rf"{OPEN}\sum_{{{BOUND}=1}}^{{{tex(r)}}}" + etex(g, True) + SHUT if any(veiled(s.word) for s in slots(g)) else (wtex(turn(bare[0].word)) + etex(g / bare[0], True)) if bare else r"\mathbf{1}^{\top}" + etex(g, True)
             out += k * Atom("inner", (flip(ones(r)), by_letter(g, r, 1)), name, **({"positive": True} if g.is_positive else {"nonnegative": True} if g.is_nonnegative else {}))
     return out
 
@@ -3385,7 +3385,7 @@ def grad(f, w):
         if any(veil(q) and q.plain.startswith("@") and l.name.startswith(q.plain[1:] + "_") for q in letters(f)):
             raise MathError(f"The sum over all ${next(q for q in letters(f) if veil(q) and l.name.startswith(q.plain[1:] + '_')).plain[1:]}_i$ contains ${l.name}$ too, and I cannot take the gradient with respect to one of them. Give the limit a value, such as $n:=3$.")
         if any(entry_of(s, l) for s in items_of(f) | {x for x in f.free_symbols if isinstance(x, sp.Symbol) and not label(x) and not isinstance(x, Atom)}):
-            raise MathError(f"This is written with the entries ${l.plain}_i$. Write it with vectors, such as ${l.name}^\\mathsf{{T}}{l.name}$, or give the size as a number.")
+            raise MathError(f"This is written with the entries ${l.plain}_i$. Write it with vectors, such as ${l.name}^{{\\top}}{l.name}$, or give the size as a number.")
         out = zero(*w.shape)
         for a in f.free_symbols:
             if isinstance(a, Atom):

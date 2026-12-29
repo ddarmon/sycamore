@@ -169,7 +169,7 @@ class Substituted(Gen):
 
 def concrete(e):
     """Is this argument made of numbers only?"""
-    t = re.sub(r"\\(begin|end)\{\w+\}|\\slot\{\d+\}|\\mathrm\{e\}|\\(pi|frac|cdot|left|right|sqrt|ln|exp|mathsf\{T\}|,)(?![a-zA-Z])", " ", e.tex)
+    t = re.sub(r"\\(begin|end)\{\w+\}|\\slot\{\d+\}|\\mathrm\{e\}|\\(pi|frac|cdot|left|right|sqrt|ln|exp|top|,)(?![a-zA-Z])", " ", e.tex)
     return not re.search(r"[a-zA-Z]", t)
 
 
