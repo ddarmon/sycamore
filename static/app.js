@@ -423,8 +423,11 @@ function remove(ids, edit = false) {
 // ---- undo and redo. One history for the whole sheet: typing, adding, deleting, moving, and changing the type of a cell.
 // A state is a list of copies of the cells, and states share the copies that did not change. ⌘Z takes back one step, and the button all that was typed in one go.
 let now = [], past = [], future = [], holding = 0, runs = 0, lastEdit = 0;
-const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}').replace(/\\(?:mathbf|mathsf|mathrm)\{T\}|\\intercal|\\top/g, 'T').replace(/\^\{(T|\{T\})\}/g, '^T');      // the page keeps the n in (n), and how a transpose is written, up to date by itself
-const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && unnumbered(a.latex) === unnumbered(b.latex);
+const unnumbered = t => t?.replace(/(\\htmlData\{ref=[\w-]+\}\{)\((?:\d+|\?)\)\}/g, '$1}');      // the page keeps the n in (n) up to date by itself
+// The page writes a^T as a^\top when it is a transpose. What was typed is kept here and is what the server reads, so that a^T is a power again when a becomes a number, and undo sees no change.
+const spelling = new Map();                           // the id of a cell -> each line the page has written there -> what was typed
+const asTyped = c => spelling.get(c.id)?.get(unnumbered(c.latex)) ?? c.latex, meant = c => unnumbered(asTyped(c));
+const alike = (a, b) => a.type === b.type && a.text === b.text && a.cell === b.cell && !a.joined === !b.joined && meant(a) === meant(b);
 const place = (id, pos) => { const s = now.find(s => s.id === id); if (s) s.pos = pos; };      // where the cursor was, to put it back there
 function record({fresh = true, moved} = {}) {
   if (holding) return;
@@ -608,8 +611,8 @@ const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\
 const practicing = () => meta.sycamore?.practice === true;      // the page judges what is written and does not say the answer. Kept with the sheet
 const hidden = p => (p.quiet || practicing()) && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows, or this is practice. Errors, verdicts, and plots are always shown
 const secret = p => hidden(p) || practicing() && !!p.checks;      // the result of a claim holds both sides worked out
-const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === unnumbered(cellOf(id).latex);      // someone asked to see it, for the line as it is now
-const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : unnumbered(cellOf(r.id).latex); paint(r); };
+const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === meant(cellOf(id));      // someone asked to see it, for the line as it is now
+const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : meant(cellOf(r.id)); paint(r); };
 const literal = p => p.name && /^-?[\d.]+$/.test(p.rhs || '');
 const single = t => {                                 // two pairs of brackets around the same thing say no more than one
   const ends = [], open = []; for (let i = 0; i < t.length; i++) if (t[i] === '(') open.push(i); else if (t[i] === ')' && open.length) ends[open.pop()] = i;
@@ -738,7 +741,7 @@ function graph(g) {
 function renumber() {   // keep the (n) shown inside formulas, and the look of a transpose, in step with the sheet, but leave the line being typed alone
   for (const c of cells) {
     if (c.type !== 'math' || view.get(c.id).field.hasFocus()) continue;
-    const {from, to} = view.get(c.id).top ?? {}, now = (to && c.latex === from ? to : c.latex).replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
+    const {from, to} = view.get(c.id).top ?? {}, now = (from !== undefined && meant(c) === unnumbered(from) ? to ?? asTyped(c) : c.latex).replace(/\\htmlData\{ref=([\w-]+)\}\{\((\d+|\?)\)\}/g, (m, id) => `\\htmlData{ref=${id}}{(${view.get(id)?.res?.num ?? '?'})}`);
     if (now !== c.latex) { c.latex = now; view.get(c.id).field.setValue(now, {silenceNotifications: true}); }
   }
 }
@@ -748,7 +751,7 @@ function sync() { for (const c of cells) { const v = view.get(c.id); if (c.type 
 
 async function evaluate(quiet = false) {
   sync();
-  const mine = ++turn, sent = cells.map(({id, type, latex}) => ({id, type, latex}));
+  const mine = ++turn, sent = cells.map(c => ({id: c.id, type: c.type, latex: c.type === 'math' ? asTyped(c) : c.latex}));
   if (!quiet) say('Working…');
   const got = new Map(), slow = setTimeout(() => { for (const c of cells) if (c.type === 'math' && c.latex.trim() && !got.has(c.id)) view.get(c.id)?.el.classList.add('stale'); }, 150);      // what is on the page is from before the change
   try {
@@ -761,7 +764,11 @@ async function evaluate(quiet = false) {
       if (mine !== turn) return clearTimeout(slow);
       buf += dec.decode(value || new Uint8Array(), {stream: !done});
       const lines = buf.split('\n'); buf = lines.pop();
-      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); const from = sent.find(s => s.id === x.id).latex; if (cellOf(x.id)?.latex?.replace(/\s/g, '') === from?.replace(/\s/g, '')) { view.get(x.id).top = {from, to: x.top}; paint(x); } }
+      for (const l of lines) { const x = JSON.parse(l); got.set(x.id, x); const from = sent.find(s => s.id === x.id).latex; const c = cellOf(x.id), v = view.get(x.id);
+        if (!c || meant(c)?.replace(/\s/g, '') !== unnumbered(from)?.replace(/\s/g, '')) continue;
+        v.top = {from, to: x.top};
+        if (x.top) { if (!spelling.has(x.id)) spelling.set(x.id, new Map()); spelling.get(x.id).set(unnumbered(x.top), from); }
+        paint(x); }
       if (done) break;
     }
     clearTimeout(slow); renumber(); if (/^(Working…|Saved)$/.test($('#status').textContent)) say(''); if (touched) changed();

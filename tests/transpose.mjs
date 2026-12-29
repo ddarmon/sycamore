@@ -30,4 +30,12 @@ await p.evaluate(() => sheet.save()); await p.reload(); await p.waitForSelector(
 await k('Escape', 'b', 'm', 'Enter'); await type('So $\\mathbf{A}+\\mathbf{A}^T$ and $\\sum_{t=1}^T t$'); await k('Escape');
 is('text', await p.evaluate(() => { const s = [...document.querySelectorAll('.prose')].at(-1).textContent; return [(s.match(/⊤/g) ?? []).length, s.includes('T'), sheet.cells.find(c => c.id === sheet.last).text]; }), [1, true, 'So $\\mathbf{A}+\\mathbf{A}^T$ and $\\sum_{t=1}^T t$']);
 await p.screenshot({path: out + '/transpose.png'});
+// What the page writes never changes what a line means, and never hides a change from undo.
+const said = i => p.evaluate(i => (sheet.view.get(sheet.cells[i].id).out?.innerText ?? '').split('\n')[0], i), go = i => p.evaluate(i => sheet.focus(sheet.cells[i].id), i), line = async i => flat((await all())[i]);
+await newSheet(); for (const t of ['T+1', '2x']) await enter(t); await settled(); await go(0); await k('Home', 'Shift+ArrowRight', cmd + '+b'); is('a T made bold', await line(0), '\\mathbfT+1');
+await k('Escape', 'd', 'd'); await settled(); await k('z'); await settled(); is('comes back bold', await line(0), '\\mathbfT+1'); await k('z'); await settled(); is('and making it bold is a step', await line(0), 'T+1');
+await newSheet(); for (const t of ['a:=2', 'T:=3', 'a^T =8']) await enter(t); await settled(); is('a power', [await line(2), await said(2)], ['a^T=8', 'True']);
+const matrix = async () => { await go(0); await k(cmd + '+a'); await type('a:='); await p.click('[title="2 by 2 matrix"]'); for (const t of ['1', '0', '0', '1']) { await type(t); await k('Tab'); } await k('Escape'); await settled(); };
+await matrix(); is('a transpose', (await line(2)).includes('top'), true); while ((await line(0)) !== 'a:=2') { await k('z'); await settled(); } is('after undo it is a power again', [await line(2), await said(2)], ['a^T=8', 'True']);
+await matrix(); await go(0); await k(cmd + '+a'); await type('a:=2'); await k('Escape'); await settled(); is('and after a change by hand', [await line(2), await said(2)], ['a^T=8', 'True']);
 is('sound', await sound(), true); is('no page errors', errs, []); await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS'); process.exit(+!!bad);
