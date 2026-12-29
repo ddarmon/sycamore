@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 # Your sheets stay out of the repository. tests/examples.py makes the examples again.
 /sheets
+# The maintainer's private notes, a link to another folder
+/HANDOFF.md

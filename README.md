@@ -75,13 +75,13 @@ python tests/quick.py 'x^2+1' '=2'           # try lines without the page
 uv run --with numpy python tests/fuzz/VS.py 1 100   # random claims about sums over vectors: a seed, then how many
 ```
 
-GitHub runs all of these after a push, except the random testers: the math and the page on Linux, the app and the page on a Mac.
+GitHub runs all of these when the code changes, except the random testers: the math and the page on Linux, the app and the page on a Mac.
 
 `tests/all.sh` uses its own ports and temporary folders, never your sheets. For the folder, run `npm install playwright-core` in an empty one, and there `npx playwright-core install webkit` for the second line. Without it, the checks that type into the real page in Chrome are skipped.
 
 `tests/fuzz/` holds nine random testers that compare results with numbers found another way, and `lines.py`, which feeds cut-up and spliced lines to the reader to see that no input stops it. The first line of each says what it covers. Most take a seed and a time in seconds, `VS.py` a seed and a number of claims, and `R2.py` a seed only. Change the seed to test something new.
 
-When something is wrong, add the lines to `tests/reviews.py` with the right results, and then fix the program.
+When something is wrong, add the lines to `tests/reviews.py` with the right results, and then fix the program. [AGENTS.md](AGENTS.md) has the rules for changing the code.
 
 ## Known problems
 
