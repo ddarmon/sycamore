@@ -31,7 +31,7 @@ def main():
                     res.update(ws.show(ns[job["show"]]))
                 res["says"] = " ".join([*ws.NOTES, *filter(None, [res.get("says")])])
         except ws.MathError as e:
-            res = {"error": str(e)}
+            res = {"error": str(e), **({"finding": True} if isinstance(e, ws.Finding) else {})}
         except Exception as e:
             res = {"error": "This divides by zero." if "'nan' is not comparable" in str(e) else "Something in this maximum or minimum has no real value here." if "is not comparable" in str(e) else f"SymPy could not do this ({type(e).__name__}: {str(e)[:200].replace('$', '')})"}
         out.write(json.dumps(ws.texts(res)) + "\n")

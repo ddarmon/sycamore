@@ -39,7 +39,7 @@ Several statements fit on one line with `,` or `;`.
 
 A `;` also hides the results of what stands before it, up to the `;` before that one. So `a := 1, b := 2;` shows nothing, and `a := 1; b := 2` shows only b. (In MATLAB a comma ends that reach, and `a = 1, b = 2;` shows a.) A hidden result has its value and its number as always, the button "show result" shows it, and Jupyter hides it too. Errors, verdicts, plots, and notes about how a line was read are never hidden.
 
-With **Practice** on, which is kept with the sheet, no result is shown until you ask for it, and a claim that fails says only that it is not always true. Hidden results are not saved in the file either. Jupyter does show them when it runs the sheet.
+With **Practice** on, which is kept with the sheet, no result is shown until you ask for it. That includes an answer in words, such as that an equation has no solution or that a limit does not exist. A claim that fails says only that it is not always true, one that was proved with calculus or a named inequality says only that it is true, and one with a side that has no value says "No verdict". The button "show why" shows the reason. What limits a verdict, such as "when a < 1", and mistakes such as a division by zero are always shown. Hidden results are not saved in the file either. Jupyter does show them when it runs the sheet.
 
 A line that starts with `=` continues the line above. Lines can be joined into one block with ⇧Return. Each still has its own result and number, and in Jupyter each is a cell of its own.
 

@@ -34,6 +34,10 @@ class MathError(Exception):
     pass
 
 
+class Finding(MathError):
+    """An error that answers the question, such as that an equation has no solution. Practice mode keeps it back like a result."""
+
+
 class Timeout(Exception):
     pass
 
@@ -1427,7 +1431,7 @@ def inverse(a):
         raise MathError(f"Only a square matrix has an inverse, and this one is {size(a)}.")
     if is_mat(a):
         if a.det().equals(0):
-            raise MathError("This matrix has no inverse, because its determinant is 0.")
+            raise Finding("This matrix has no inverse, because its determinant is 0.")
         return a.inv()
     if not a.terms:
         raise MathError("The zero matrix has no inverse.")
@@ -2169,7 +2173,7 @@ def closed(body, k, lo, hi):
     if hi is sp.oo and got is not None and got.is_finite is not False and body.free_symbols == {k}:
         far = within(3, lambda: max(abs(sp.N(body.subs(k, q))) for q in (10**4, 10**4 + 1, 10**5, 10**5 + 1)))
         if far is not None and far.is_number and (far > 0.5) == True:
-            raise MathError("This sum does not converge, because its terms do not tend to 0.")
+            raise Finding("This sum does not converge, because its terms do not tend to 0.")
     return sp.Sum(body, (k, lo, hi)) if got is None or got.has(sp.AccumBounds, sp.nan, sp.zoo) else got
 
 
@@ -2347,7 +2351,7 @@ def integral(f, name, lo, hi):
                 hit = True
                 break
         if not hit:
-            raise MathError("I have a formula for this integral only outside the sets of its letters. For the values that they can have, it is infinite or has no value, as far as I can see.")
+            raise Finding("I have a formula for this integral only outside the sets of its letters. For the values that they can have, it is infinite or has no value, as far as I can see.")
     return out
 
 
@@ -2500,7 +2504,7 @@ def definite(body, x, lo, hi):
         out = one_infinity(out)
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
         if converges(body, x, lo, hi) is False:
-            raise MathError("This integral does not converge.")
+            raise Finding("This integral does not converge.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
         return out
@@ -2519,7 +2523,7 @@ def definite(body, x, lo, hi):
         if any(q.has(sp.oo, -sp.oo, sp.nan, sp.zoo) for q in parts):
             if lo.is_number and hi.is_number and out.is_infinite:
                 return out
-            raise MathError(f"This integral does not converge: the function is not finite at ${tex(x)}={tex(inside[0])}$, which is between the limits.")
+            raise Finding(f"This integral does not converge: the function is not finite at ${tex(x)}={tex(inside[0])}$, which is between the limits.")
         out = sp.Add(*parts)
     if cond != True:
         good = out.args[0] if isinstance(out, sp.Piecewise) else (out, sp.true)
@@ -2529,7 +2533,7 @@ def definite(body, x, lo, hi):
     out = out.replace(lambda q: isinstance(q, sp.Piecewise) and undone(q.args[-1][0]), lambda q: sp.Piecewise(*[(v, plain_condition(c)) for v, c in q.args]))
     right = agrees(body, x, lo, hi, out)
     if right is not True:
-        raise MathError("SymPy gives a result for this integral that a numerical check contradicts, so I do not show it." + sign_hint(body, x) + (f" The value is about ${tex(sp.N(right, 8))}$." if right is not False else ""))
+        raise Finding("SymPy gives a result for this integral that a numerical check contradicts, so I do not show it." + sign_hint(body, x) + (f" The value is about ${tex(sp.N(right, 8))}$." if right is not False else ""))
     return out
 
 
@@ -2706,7 +2710,7 @@ def limit(f, name, to, side="+-"):
             note("The functions are taken to be differentiable.")
             return q
         raise MathError("SymPy has no method for this limit.")
-    raise MathError(f"This limit does not exist: from the left it is ${tex(left)}$, and from the right ${tex(right)}$. For one side only, write ${tex(to)}^+$ or ${tex(to)}^-$.")
+    raise Finding(f"This limit does not exist: from the left it is ${tex(left)}$, and from the right ${tex(right)}$. For one side only, write ${tex(to)}^+$ or ${tex(to)}^-$.")
 
 
 def by_rates(body, x, to):
@@ -2869,7 +2873,7 @@ def bare_limit(body, x, to, side):
         free = [s for s in body.free_symbols if isinstance(s, sp.Symbol) and s != x and not (s.is_positive or s.is_negative)]
         raise MathError("SymPy has no method for this limit." + (f" It may depend on the sign of ${tex(free[0])}$. If that is positive, say so first with ${tex(free[0])}\\in\\mathbb{{R}}_{{>0}}$." if free else ""))
     if out.has(sp.AccumBounds) or out.has(sp.zoo, sp.nan) and any(q.is_Pow and q.base.is_negative and q.exp.has(x) for q in sp.preorder_traversal(body)):
-        raise MathError("This limit does not exist, because the value keeps moving up and down.")
+        raise Finding("This limit does not exist, because the value keeps moving up and down.")
     if out.has(sp.zoo, sp.nan) or out.has(sp.AccumBounds):
         free = [s for s in body.free_symbols if s != x and isinstance(s, sp.Symbol) and not (s.is_positive or s.is_negative)]
         raise MathError("SymPy has no method for this limit." + (f" It may depend on the sign of ${tex(free[0])}$. If that is positive, say so first with ${tex(free[0])}\\in\\mathbb{{R}}_{{>0}}$." if free else ""))
@@ -3048,7 +3052,7 @@ def on_corner(e, put):
     if jumps and out.free_symbols & set(jumps.values()):
         out = sp.expand(out)
         if out.free_symbols & set(jumps.values()):
-            raise MathError("There is no derivative at this point, because of a corner: the slopes on its two sides differ.")
+            raise Finding("There is no derivative at this point, because of a corner: the slopes on its two sides differ.")
     return out
 
 
@@ -3229,7 +3233,7 @@ def deriv(f, *vs):
     if len(us) == 1 and isinstance(out, sp.Basic) and not is_any(out) and out.has(sp.nan, sp.zoo) and sp.sympify(vs[0][0]).is_number:
         sides = two_sides(d, us[0], sp.sympify(vs[0][0]))       # (e^{tθ} - 1)/t at t = 0
         if sides and grow(sides[0] - sides[1]) != 0 and vanishes(sides[0] - sides[1]) is not True:
-            raise MathError(f"There is no derivative here, because of a corner: the slope is ${tex(sides[0])}$ on the left and ${tex(sides[1])}$ on the right.")
+            raise Finding(f"There is no derivative here, because of a corner: the slope is ${tex(sides[0])}$ on the left and ${tex(sides[1])}$ on the right.")
         near_ = sides and sides[0]
         for k in range(vs[0][1]) if near_ is not None else ():        # f'' of sin(x|x|)/x has a limit at 0, although f' jumps there
             g = diff(f(us[0]), (us[0], k)) if k else sp.sympify(f(us[0]))
@@ -3237,7 +3241,7 @@ def deriv(f, *vs):
             if two is None:
                 raise MathError("The formula divides by zero here, and I cannot tell whether it has a derivative.")
             if grow(two[0] - two[1]) != 0 and vanishes(two[0] - two[1]) is not True:
-                raise MathError("There is no derivative here, because " + (f"the derivative of order {k} jumps." if k else "the value jumps."))
+                raise Finding("There is no derivative here, because " + (f"the derivative of order {k} jumps." if k else "the value jumps."))
         if near_ is not None and not near_.has(sp.nan, sp.zoo, sp.oo, sp.Limit):
             note("The formula divides by zero here, so this is its limit.")
             return near_
@@ -3261,7 +3265,7 @@ def deriv_square(f, vs):
     out = at(d, {u.name: v[0] for u, v in zip(us, vs)})
     smooth_at(d, {u.name: v[0] for u, v in zip(us, vs)})
     if isinstance(out, sp.Basic) and not is_any(out) and out.has(sp.nan, sp.zoo):
-        raise MathError("This derivative does not exist here.")
+        raise Finding("This derivative does not exist here.")
     return gathered(out)
 
 
@@ -3296,7 +3300,7 @@ def smooth_at(d, new):
             a, b = (refill(d.xreplace(put(s)), new) for s in (1, -1))
             if not (add(a, b, -1) != 0 if not is_any(a) else any(x != 0 for x in add(a, b, -1))):
                 continue
-        raise MathError("There is no derivative at this point, because of a corner: the slopes on its two sides differ.")
+        raise Finding("There is no derivative at this point, because of a corner: the slopes on its two sides differ.")
 
 
 def slope_at(d, *pairs):
@@ -3341,7 +3345,7 @@ def corner(d, x, p, f=None, n=1):
         raise MathError("The formula changes at this point, and I cannot tell whether it has a derivative there.")
     left, right = sides
     if grow(left - right) != 0 and vanishes(left - right) is not True:
-        raise MathError(f"There is no derivative here, because of a corner: the slope is ${tex(left)}$ on the left and ${tex(right)}$ on the right.")
+        raise Finding(f"There is no derivative here, because of a corner: the slope is ${tex(left)}$ on the left and ${tex(right)}$ on the right.")
     elif f is None:
         if left.is_finite and compare(left, d.subs(x, p)) != 0:
             raise MathError(f"The formula changes at this point. Define a function first, as in $f({tex(x)}):=\\ldots$, and then ask for $f'({tex(p)})$.")
@@ -3353,9 +3357,9 @@ def corner(d, x, p, f=None, n=1):
                 raise MathError("The formula changes at this point, and I cannot tell whether it has a derivative there.")
             a, b = sides
             if k == 0 and (now := sp.sympify(f).subs(x, p)).is_finite and a.is_finite and vanishes(now - a) is not True and compare(now, a) != 0:
-                raise MathError("There is no derivative here: the value jumps.")
+                raise Finding("There is no derivative here: the value jumps.")
             if grow(a - b) != 0 and vanishes(a - b) is not True:
-                raise MathError("There is no derivative here: " + (f"the slope is ${tex(a)}$ on the left and ${tex(b)}$ on the right." if k == 1 else "the value jumps." if k == 0 else f"the derivative of order {k} jumps."))
+                raise Finding("There is no derivative here: " + (f"the slope is ${tex(a)}$ on the left and ${tex(b)}$ on the right." if k == 1 else "the value jumps." if k == 0 else f"the derivative of order {k} jumps."))
         return left if left.is_finite else None
     return None
 
@@ -4031,7 +4035,7 @@ def ccov(a, b, on, apart):
 
 def real_only(e):
     if isinstance(e, sp.Basic) and not is_any(e) and e.has(sp.I):       # √(-X) for X > 0
-        raise MathError("This has no real value for some values of the random variable, so it has no expected value.")
+        raise Finding("This has no real value for some values of the random variable, so it has no expected value.")
 
 
 def expect(e, apart=(), given=(), on=()):
@@ -4230,7 +4234,7 @@ def single_moment(g, vs, apart):
         got = None if kind == "unknown" else by_law(g.xreplace({x: u}), u, kind, ps)
         if got is not None:
             if got.has(sp.I) and not g.has(sp.I):
-                raise MathError("This has no real value for some values of the random variable, so it has no expected value.")
+                raise Finding("This has no real value for some values of the random variable, so it has no expected value.")
             return got
         if (isinstance(x, sp.Indexed) or x.iid) and not varies(x.base.label.law if isinstance(x, sp.Indexed) else ()) and not any(isinstance(q, sp.Basic) and q.has(sp.Indexed) for q in lawof(x)[1:]) and kind == "unknown":      # all draws have the same distribution
             first = item(x.base.label.name if isinstance(x, sp.Indexed) else x.iid, 1, law=lawof(x))
@@ -5403,9 +5407,9 @@ def solve(e, *vs):
             visible(q, v, "solve")
     eqs = [q for q in (clean(grow(q) if q.has(sp.Sum) else q) for q in eqs) if q != 0]
     if not eqs and region and e.rel not in (r"\leq", r"\geq"):
-        raise MathError("No value satisfies this: the two sides are always equal.")
+        raise Finding("No value satisfies this: the two sides are always equal.")
     if not eqs:
-        raise MathError("This holds for every value" + (" for which both sides are defined" if isinstance(e, Check) and e.where else "") + ", so there is nothing to solve.")
+        raise Finding("This holds for every value" + (" for which both sides are defined" if isinstance(e, Check) and e.where else "") + ", so there is nothing to solve.")
     v, params = vs[0], set().union(*[q.free_symbols for q in eqs]) - set(vs)
     if len(eqs) == len(vs) == 1 and not params:
         x, dom = sp.Dummy(v.name, real=True), domain(v)
@@ -5462,7 +5466,7 @@ def solve(e, *vs):
             alone = [r for r in by_search(q, x, dom) if not lost(r) and not inside_(r)]      # (x + 1) max(-x, 0) = 0 also holds at -1
             exact = [within(3, lambda: next((s for s in (sp.nsimplify(sp.Float(str(r), 25), rational=True, tolerance=1e-15), sp.nsimplify(sp.Float(str(r), 25), tolerance=1e-15)) if s.count_ops() < 12 and sp.simplify(q.subs(x, s)) == 0), None)) for r in alone]
             if None in exact:
-                raise MathError(f"This holds on ${tex(stretch)}$ and also at " + ", ".join(f"${tex(v)}\\approx {tex(sp.Float(str(r), 8))}$" for r in alone) + ".")
+                raise Finding(f"This holds on ${tex(stretch)}$ and also at " + ", ".join(f"${tex(v)}\\approx {tex(sp.Float(str(r), 8))}$" for r in alone) + ".")
             return Region(v, sp.Union(stretch, sp.FiniteSet(*exact)))
         got = within(8, lambda: sp.solveset(q, x, sp.S.Reals))
         inside = None if got is None else within(5, lambda: got.intersect(dom))
@@ -5483,24 +5487,24 @@ def solve(e, *vs):
         if isinstance(inside, sp.FiniteSet):
             inside = sp.FiniteSet(*[s for s in inside if not jumped(s)])
         if len(had) > len(roots_) and not roots_ and not (isinstance(inside, sp.FiniteSet) and inside.args):
-            raise MathError("I found no real solution. The derivative here changes its sign only at a corner, where it has no value.")
+            raise Finding("I found no real solution. The derivative here changes its sign only at a corner, where it has no value.")
         with mpmath.workdps(60):
             if any((y := at_(mpmath.mpf(str(r)) + h)) is not None and abs(y) < 1e-45 for r in roots_ for h in (mpmath.mpf(10)**-7, -mpmath.mpf(10)**-7)):
-                raise MathError(f"This holds on a whole interval near ${tex(sp.Float(str(roots_[0]), 5))}$, and I cannot tell where the interval ends.")
+                raise Finding(f"This holds on a whole interval near ${tex(sp.Float(str(roots_[0]), 5))}$, and I cannot tell where the interval ends.")
         if inside is not None and not isinstance(inside, sp.FiniteSet) and isinstance(got, sp.FiniteSet):
             inside = sp.FiniteSet(*[s for s in got if okay(v, s)])
         if isinstance(inside, sp.FiniteSet):        # ln(x - 1) must be a real number at a solution
             f = eqs_[0] if (eqs_ := [add(p, r, -1) for p, r in zip(e.sides, e.sides[1:])] if isinstance(e, Check) else []) else eqs[0]
             keep = [s for s in inside if not lost(s) and real_at([*e.sides] if isinstance(e, Check) else [f], v, s) and okay(v, s) and ((p := digits60(s)) is not None and is_root(at_, p))]
             if inside.args and not keep and not roots_:
-                raise MathError("There is no real solution. The candidates make a side of the equation undefined." if q.is_algebraic_expr(x) else "I found no real solution. That is not a proof that none exists.")
+                raise Finding("There is no real solution. The candidates make a side of the equation undefined." if q.is_algebraic_expr(x) else "I found no real solution. That is not a proof that none exists.")
             inside = sp.FiniteSet(*keep)
         if isinstance(inside, (sp.FiniteSet, sp.sets.sets.EmptySet)) and roots_ and (extra := [r for r in roots_ if not any(abs(sp.N(s, 30) - r) < 1e-7 * (1 + abs(r)) for s in inside)]):
             return found_by_search(v, x, q, [*inside, *extra])      # SymPy missed some
         if inside is sp.S.EmptySet:
             if not (q.is_rational_function(x) or got is sp.S.EmptySet and not q.has(sp.Abs, sp.sign) or got is not sp.S.EmptySet):
-                raise MathError("I found no real solution. That is not a proof that none exists.")
-            raise MathError("There is no real solution" + (f" with ${v.name}$ in the set you declared." if dom != sp.S.Reals and got is not sp.S.EmptySet else "."))
+                raise Finding("I found no real solution. That is not a proof that none exists.")
+            raise Finding("There is no real solution" + (f" with ${v.name}$ in the set you declared." if dom != sp.S.Reals and got is not sp.S.EmptySet else "."))
         if isinstance(inside, sp.FiniteSet):
             return Solutions([(v, s)] for s in sorted(inside, key=lambda s: float(s) if s.is_number else 0))
         if inside is not None and not inside.has(sp.ConditionSet) and inside.has(sp.ImageSet) and not inside.has(sp.Intersection):
@@ -5514,13 +5518,13 @@ def solve(e, *vs):
             if not good and roots_:
                 return found_by_search(v, x, q, roots_)
             if not good:
-                raise MathError("I found no real solution. That is not a proof that none exists.")
+                raise Finding("I found no real solution. That is not a proof that none exists.")
             if good:
                 out = Solutions([(v, s[v])] for s in good)
                 out.extra = "" if eqs[0].is_polynomial(v) else "There may be other solutions."
                 return out
         if whole:
-            raise MathError(f"I found no solution with ${v.name}$ in the set you declared. That is not a proof that none exists.")
+            raise Finding(f"I found no solution with ${v.name}$ in the set you declared. That is not a proof that none exists.")
     if region:
         raise MathError("I can solve an inequality only when it contains one name.")
     p = sp.Poly(eqs[0], v) if len(eqs) == len(vs) == 1 and eqs[0].is_polynomial(v) else None
@@ -5544,7 +5548,7 @@ def solve(e, *vs):
             kept, part = [s for s in kept if not s.has(sp.I)], True
         good = [s for s in good if s[0][1] in kept]
     if not good:
-        raise MathError("SymPy found no real solution. That is not a proof that none exists.")
+        raise Finding("SymPy found no real solution. That is not a proof that none exists.")
     out = Solutions(good)
     leading = [sp.Poly(q, *vs).coeffs()[0] for q in eqs if q.is_polynomial(*vs)]
     out.extra = "This solves the equation for some values of the letters only." if part else "There may be other solutions." if len(leading) < len(eqs) or len(good) < len(found) and params else \
@@ -5574,7 +5578,7 @@ def system(es, vs):
         raise MathError("SymPy has no method for these equations.")
     good = [s for s in found if all(okay(k, x) for k, x in s.items())]
     if not good:
-        raise MathError("SymPy found no real solution. That is not a proof that none exists.")
+        raise Finding("SymPy found no real solution. That is not a proof that none exists.")
     out = Solutions([(v, shorter(s.get(v, v))) for v in vs] for s in good)
     out.extra = "Special cases are not listed, such as a coefficient that is 0." if any(sp.denom(sp.together(x)).free_symbols for s in good for x in s.values()) else "" if all(q.is_polynomial(*vs) for q in eqs) else "There may be other solutions."
     return out
@@ -6444,11 +6448,11 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
     elif not is_any(a) and rel != r"\neq" and isinstance(a - b, sp.Basic) and within(4, lambda: by_factors(a - b, rel), False):
         return dict(status="true")
     elif not is_any(a) and (why := within(4, lambda: one_term(spell(clean(a - b)) if (a - b).has(Atom) else clean(a - b), rel, ranges([a, b])))):
-        return dict(status="true", note=why)
+        return dict(status="true", note=why, why=why)
     elif rel in (r"\leq", r"\geq") and (why := within(4, lambda: by_jensen(a - b, rel))):
-        return dict(status="true", note=why)
+        return dict(status="true", note=why, why=why)
     elif rel != r"\neq" and (why := within(5, lambda: by_convexity(a - b, rel))):
-        return dict(status="true", note=why)
+        return dict(status="true", note=why, why=why)
     if not is_any(a) and rel != r"\neq":
         if rel != "=" and within(3, lambda: by_facts(a - b, rel, given, [x for k, x in where if k == "least"]), False) or within(4, lambda: by_signs(a - b if rel != "=" else sp.Add(*rest) if len(rest) == 1 else sp.Symbol("x"), rel, given), False):
             return dict(status="true")
@@ -6457,7 +6461,7 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
             why = within(4, lambda: by_log_sum(high - low, equal)) if any(x.has(sp.log, Atom) for x in (a, b)) else None
             why = why or within(4, lambda: by_squares(high - low, r"\geq")) or within(4, lambda: by_cauchy(high - low)) and "This is the Cauchy–Schwarz inequality." or within(4, lambda: by_triangle(high - low)) and "This is the triangle inequality."
             if why:
-                return dict(status="true", note=why)
+                return dict(status="true", note=why, why=why)
         if rel != "=":                              # |u| < b says that -b < u < b
             low, high = (a, b) if rel in (r"\leq", "<") else (b, a)
             c, u = sp.sympify(low).as_independent(sp.Abs, as_Add=False)
@@ -7555,7 +7559,7 @@ class Plot:
 
 
 def show(x):
-    """{"tex": ..., "near": decimal value, "checks": verdicts, "says": remark, "plot": a graph}"""
+    """{"tex": ..., "near": decimal value, "checks": verdicts, "says": remark, "aside": the part of it that is about the result, "plot": a graph}"""
     if isinstance(x, Plot):
         return dict(plot=x.data())
     if isinstance(x, Check):
@@ -7564,14 +7568,15 @@ def show(x):
         value = lambda v: sp.sympify(v) if not is_any(v) else sp.Symbol("v")
         if any(value(v).is_number and (v.has(sp.I, sp.CRootOf) or v.count_ops() > 25) and v.is_real is not False for s in x for _, v in s):       # three cube roots of complex numbers can add up to 1.532
             real = lambda v: sp.re(v.evalf(20)).n(8) if value(v).is_number else v
-            return dict(tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}{'=' if real(v) == v else chr(92) + 'approx '}{tex(real(v))}" for k, v in s) for s in x), says=" ".join(filter(None, ["The exact solutions are long, so these are rounded.", x.extra])))
+            said = " ".join(filter(None, ["The exact solutions are long, so these are rounded.", x.extra]))
+            return dict(tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}{'=' if real(v) == v else chr(92) + 'approx '}{tex(real(v))}" for k, v in s) for s in x), says=said, aside=said)
         if any(isinstance(v, sp.Float) for s in x for _, v in s):
-            return dict(tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}\\approx {tex(v.n(8))}" for k, v in s) for s in x), says=x.extra)
+            return dict(tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}\\approx {tex(v.n(8))}" for k, v in s) for s in x), says=x.extra, aside=x.extra)
         plain = [value(v) for s in x for _, v in s]
         near_ = {"near": r",\;".join(tex(v.n(7)) for v in plain)} if len(plain) < 7 and all(v.is_number and v.is_real for v in plain) and not all(v.is_Integer for v in plain) else {}
-        return dict(**near_, tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}={tex(v)}" for k, v in s) for s in x), says=x.extra)
+        return dict(**near_, tex=r"\quad\text{or}\quad ".join(",\\; ".join(f"{tex(k)}={tex(v)}" for k, v in s) for s in x), says=x.extra, aside=x.extra)
     if isinstance(x, Region):
-        return dict(tex=set_tex(x.where, tex(x.var)), says=x.extra)
+        return dict(tex=set_tex(x.where, tex(x.var)), says=x.extra, aside=x.extra)
     if isinstance(x, (Mat, Flex, Ones)):
         return dict(tex=x.latex())
     x = with_signs(tidy(x) if is_mat(x) else sp.sympify(x))
