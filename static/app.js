@@ -792,13 +792,13 @@ async function again() {
 }
 
 function changed(how) { shape(); record(how); dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
-let saving = Promise.resolve(true);
+let saving = Promise.resolve(true), writes = 0;      // writes: counts the saves that had something to write, and the new names
 const save = () => (saving = saving.then(write, write));      // one at a time. Resolves to false when work is not on disk
 let visit = 0;                                      // counts the sheets that were opened. An answer about an earlier one must not change the one on the page
 async function write() {
   sync();
   if (!dirty || !name) return !dirty;
-  dirty = false;
+  dirty = false; writes++;
   const mine = visit, sent = {name, cells, meta, stamp: stampNow};
   const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => (p.tex || p.plot) && !hidden(p) && !secret(p)).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
   try {
@@ -837,7 +837,7 @@ async function rename(n) {
   await save();
   const from = name, mine = visit; let wrong = '';
   const move = async () => { wrong = await setName(from, n); if (!wrong && mine === visit) name = within(from) + n; return true; };
-  await (saving = saving.then(move, move));                                     // no save in between, which would go to the old name
+  writes++; await (saving = saving.then(move, move));                                     // no save in between, which would go to the old name
   if (mine !== visit) return;
   if (wrong) { showName(); return say(wrong); }
   showName(); stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
@@ -976,13 +976,13 @@ async function fetchNewer() {
   sync();
   if (dirty) return save();
   if (!name || !stampNow) return;
-  const n = name, mine = visit, was = stampNow;
+  const n = name, mine = visit, was = stampNow, before = writes;
   try {
     const r = await api('/api/stamp', {name: n}); if (!r.ok) return;
     const {stamp} = await r.json(); if (!stamp || stamp === was) return;
     const o = await api('/api/open', {name: n}); if (!o.ok) return;
     const j = await o.json(); sync();
-    if (mine !== visit || dirty || saving !== done || stampNow !== was) return;      // something was typed or the sheet was renamed: the save finds out that the file is newer
+    if (mine !== visit || dirty || writes !== before || stampNow !== was) return;      // something was typed or the sheet was renamed: the save finds out that the file is newer
     load(j.cells, j.name, j.stamp, j.meta, j.place); say('This sheet was changed somewhere else. This is the newer version.');
   } catch {}      // save says when the server is not running
 }
