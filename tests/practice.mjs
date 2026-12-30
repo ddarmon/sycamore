@@ -1,5 +1,5 @@
 // Practice: lines are judged and nothing gives an answer away, on the page or in the file. Usage: node practice.mjs <playwright dir> <url> <out dir> <the server's sheets folder>
-import {readFileSync} from 'fs';
+import {readFileSync, writeFileSync} from 'fs';
 import {launch, cmd, patience} from './engine.mjs';
 const [,, dir, url, out, folder] = process.argv, b = await launch(dir), p = await b.newPage({viewport: {width: 1288, height: 900}}); p.setDefaultTimeout(8000 * patience);
 let bad = 0; const errs = []; p.on('pageerror', e => errs.push(e.stack || e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
@@ -38,4 +38,18 @@ await p.click('#practice'); await type('2^3'); await k('Enter'); await type('=9'
 is('where the mistake is may be said', (await said()).slice(1, 3), ['Not always true | show why', 'Not always trueThe mistake is in line (2). This line does equal the left side of line (2). | show why']);
 await p.click('#practice'); await newSheet(); await type('int_0^1 x((x+1)) dx'); await k('Escape'); await calm(); is('doubled brackets are not worth a remark', (await said())[0].includes('Read as'), false);
 await newSheet(); for (const t of ['⌘w in RR^d', 'nabla_⌘w (⌘w^T⌘w)']) { for (const c of t) { c === '⌘' ? await p.keyboard.press(cmd + '+b') : await p.keyboard.type(c); await p.waitForTimeout(25); } await k('Enter'); } await calm(); is('nor are they around bold letters', [(await said())[1].includes('Read as'), /2w/.test((await said())[1])], [false, true]);
+// an answer can also be a message, or the reason why a line is true
+const asked = String.raw`x\in\mathbb{R}~\operatorname{solve}(x^2=9,x)~\operatorname{solve}(x^2=-4,x)~\operatorname{solve}(\cos(x)=x,x)~\int_{-1}^1\frac{1}{x}dx~\lim_{x\to0}\frac{|x|}{x}=1~\lim_{x\to0}\frac{|x|}{x}~e^x\geq1+x~\operatorname{solve}(x^2=-4,x);~x+x`.split('~');
+writeFileSync(folder + '/Answers.sycamore', JSON.stringify({cells: asked.map((latex, i) => ({cell_type: 'code', id: 'q' + i, metadata: {sycamore: {latex}}, execution_count: null, outputs: [], source: ''})), metadata: {sycamore: {version: 2, practice: true}}, nbformat: 4, nbformat_minor: 5}));
+await p.evaluate(() => sheet.open('Answers')); await p.waitForFunction(() => sheet.name === 'Answers' && sheet.cells.length > 9); await calm();
+const kept = await said();
+is('a solution, no solution, and one found by search look the same', kept.slice(1, 4), Array(3).fill('show result')); is('an integral and a limit without a value too', [kept[4], kept[6]], Array(2).fill('show result'));
+is('a claim about it gets no verdict', kept[5], 'No verdict. | show why'); is('a true line does not say why', kept[7], 'True | show why');
+const tools = i => p.evaluate(i => [...document.querySelectorAll('.cell')[i].querySelectorAll('.more button')].map(b => b.textContent).join(), i); is('nor do the tools tell', [await tools(2), await tools(4)], [await tools(1), await tools(9)]);
+const copied = async () => { await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async t => { window.copied = t; }}}); sheet.command('q7'); }); await k('c'); return p.evaluate(() => window.copied); };
+is('nor what is copied', /True$/.test((await copied()).trim()), true);
+await press(2, 'show result'); is('no solution, on request', (await said())[2], 'There is no real solution. | hide result'); await press(3, 'show result'); is('a remark comes with its result', /There may be other solutions.*0.739/.test((await said())[3]), true);
+await press(5, 'show why'); is('why there is no verdict', /limit does not exist.*hide why$/.test((await said())[5]), true); await press(7, 'show why'); is('why it is true', /^True .+hide why$/.test((await said())[7]), true); await press(7, 'hide why'); is('and hidden again', (await said())[7], 'True | show why');
+await p.screenshot({path: out + '/practice2.png'});
+await p.click('#practice'); await calm(); is('without practice all of it is said', (await said()).map(t => /There is no real|converge|not exist|^True ./.test(t)).join().split('true').length - 1, 6);
 is('no page errors', errs, []); await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS'); process.exit(+!!bad);

@@ -350,7 +350,7 @@ function markdown(cs) {      // for pasting into a note, an email, or a chat
     if (c.type === 'text') return c.text;
     if (c.type === 'raw') return '```python\n' + c.text + '\n```';
     const r = view.get(c.id)?.res, p = r?.parts ?? [], line = strip(c.latex);
-    const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.status === 'false' && practicing() && !isOpen(c.id, 'why') ? k.slip ? `. ${k.slip}` : '' : (k.tex ? `: $${k.tex}$` : k.note ? `: ${k.note}` : '') + (k.more ? ` ${k.more}` : '')));
+    const said = p.flatMap(x => x.checks || []).map(k => ({true: 'True', false: 'Not always true', open: 'Not proved'})[k.status] + (k.status === 'false' && practicing() && !isOpen(c.id, 'why') ? k.slip ? `. ${k.slip}` : '' : (k.tex ? `: $${k.tex}$` : reason(c.id, k) ? `: ${reason(c.id, k)}` : '') + (k.more ? ` ${k.more}` : '')));
     const value = p.length === 1 && p[0].kind === 'value' && p[0].tex && !p[0].checks && !hidden(p[0]) && same(p[0].name ? p[0].rhs : p[0].reading) !== same(p[0].tex) ? (p[0].numbers && !p[0].numbers.near && same(p[0].numbers.tex) !== same(p[0].tex) ? ' = ' + p[0].numbers.tex : '') + ' = ' + p[0].tex : '';
     return line.trim() ? `$$\n${line}${value}\n$$` + (said.length ? `\n\n${said.join('. ')}` : '') : '';
   }).filter(Boolean).join('\n\n') + '\n';
@@ -609,7 +609,9 @@ const typed = t => splitBold(t).replace(/\^\{((?:\\prime|\\doubleprime)+)\}/g, (
 const bare = t => typed(t.replace(/\\partial/g, 'd')).replace(/\\cdot|\\times/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\\(ln|log|exp|sin|cos|tan)\(([a-zA-Z]|\\[a-zA-Z]+)\)(?=$|[-+=),:]|\\(ln|log|exp|sin|cos|tan))/g, '\\$1$2');      // ln L is ln(L)
 const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)(?=$|=|<|>|\\leq|\\geq)/g, '$1');      // brackets around a sum at the end of a side say nothing new
 const practicing = () => meta.sycamore?.practice === true;      // the page judges what is written and does not say the answer. Kept with the sheet
-const hidden = p => (p.quiet || practicing()) && p.kind === 'value' && !p.error && !p.checks && !p.plot;      // a semicolon follows, or this is practice. Errors, verdicts, and plots are always shown
+const hidden = p => (p.error ? practicing() && p.finding && !claim(p) : p.quiet || practicing()) && p.kind === 'value' && !p.checks && !p.plot;      // a semicolon follows, or this is practice. Verdicts, plots, and errors are shown, except an error that is the answer, such as that there is no solution
+const claim = p => p.ty === 'eq', undecided = p => practicing() && p.finding && claim(p);      // no verdict, because a side has no value. In practice the page says only that
+const without = (t, part) => part ? t.replace(part, '').trim() : t, reason = (id, k) => practicing() && !isOpen(id, 'why') ? without(k.note ?? '', k.why) : k.note ?? '';      // how a true line was proved can be the exercise. What limits a verdict is always said
 const secret = p => hidden(p) || practicing() && !!p.checks;      // the result of a claim holds both sides worked out
 const isOpen = (id, what) => view.get(id)[what] !== undefined && view.get(id)[what] === meant(cellOf(id));      // someone asked to see it, for the line as it is now
 const flip = (r, what) => { view.get(r.id)[what] = isOpen(r.id, what) ? undefined : meant(cellOf(r.id)); paint(r); };
@@ -639,14 +641,14 @@ function paint(r) {
   const act = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onmousedown = e => e.preventDefault(); b.onclick = fn; more.append(b); };
   const ref = `\\htmlData{ref=${r.id}}{(${r.num})}`;
   const next = f => { const c = add('math', r.id, {latex: `\\operatorname{${f}}\\left(${ref}\\right)`}); evaluate(); focus(c.id); };
-  if (r.num && !p.error && ['s', 'm', 'eq'].includes(p.ty)) for (const f of ['simplify', 'expand', 'factor']) act(f, () => next(f));
+  if (r.num && (!p.error || hidden(p) && !isOpen(r.id, 'open')) && ['s', 'm', 'eq'].includes(p.ty)) for (const f of ['simplify', 'expand', 'factor']) act(f, () => next(f));
   if (r.num && p.ty === 'eq') act('solve', () => next('solve'));
-  const veiled = r.parts.some(p => hidden(p) && !p.quiet && p.tex && !literal(p) && !(p.name && same(p.rhs) === same(p.tex))), why = practicing() && r.parts.some(p => p.checks?.some(k => k.status === 'false' && (k.tex || k.note)));
+  const veiled = r.parts.some(p => hidden(p) && !p.quiet && (p.tex || p.error) && !literal(p) && !(p.name && p.tex && same(p.rhs) === same(p.tex))), why = practicing() && r.parts.some(p => undecided(p) || p.checks?.some((k, i) => k.status === 'false' && (k.tex || k.note) || k.why && !p.same?.[i]));
   for (const [on, what, label] of [[veiled, 'open', 'result'], [why, 'why', 'why']]) if (on) {      // in practice, below the line
     const d = Object.assign(document.createElement('div'), {className: 'veiled'}), b = Object.assign(document.createElement('button'), {textContent: `${isOpen(r.id, what) ? 'hide' : 'show'} ${label}`});
     b.onmousedown = e => e.preventDefault(); b.onclick = () => flip(r, what); d.append(b); more.before(d);
   }
-  if (!veiled && r.parts.some(p => p.quiet && hidden(p) && p.tex)) act(isOpen(r.id, 'open') ? 'hide result' : 'show result', () => flip(r, 'open'));
+  if (!veiled && r.parts.some(p => p.quiet && hidden(p) && (p.tex || p.error))) act(isOpen(r.id, 'open') ? 'hide result' : 'show result', () => flip(r, 'open'));
   const copy = r.parts.filter(p => p.tex && !(practicing() && secret(p) && !(hidden(p) && isOpen(r.id, 'open'))));
   if (copy.length) act('copy LaTeX', () => navigator.clipboard.writeText(copy.map(p => p.tex).join(', ')).then(() => say('Copied.')));
   if (r.parts.some(p => p.code)) act('SymPy code', () => { const old = o.querySelector('pre'); if (old) old.remove(); else { const c = document.createElement('pre'); c.textContent = r.parts.map(p => p.code).filter(Boolean).join('\n'); o.append(c); } });
@@ -657,14 +659,18 @@ function paintPart(r, p, o, many, source, typed) {
   const clear = many ? (p.name ? source.includes(typed(p.name)) && source.includes(typed(p.rhs)) : source.includes(typed(p.reading || ''))) : openEnded(own(p.reading || '')) === openEnded(source) || single(openEnded(own(p.reading || ''))) === single(openEnded(source));
   if (p.reading && !clear) div('read', 'Read as ' + tex(p.reading, true));
   const above = sheet.cells.slice(0, sheet.cells.findIndex(c => c.id === r.id)).flatMap(c => sheet.view.get(c.id)?.res?.parts || []).map(q => q.note || '').join(' ');
-  const note = (p.note || '').replace(/\S+ is applied to each entry of the vector\.\s*/g, t => above.includes(t.trim()) ? '' : t);      // said once is enough
+  const note = (hidden(p) && !isOpen(r.id, 'open') ? without(p.note || '', p.aside) : p.note || '').replace(/\S+ is applied to each entry of the vector\.\s*/g, t => above.includes(t.trim()) ? '' : t);      // said once is enough
   if (note.trim()) div('read', message(note));
   const put = p.numbers && ![p.tex, p.name ? p.rhs : p.reading].some(t => same(t ?? '') === same(p.numbers.tex)) ? p.numbers : null;
   const numbered = (t, after = '', near = '') => {      // each piece can move to a line of its own
     const parts = [t, after].filter(Boolean), d = div('out chain', parts.map(x => `<span>${tex(x)}</span>`).join('') + (near ? `<span class="near">${tex('\\approx ' + near)}</span>` : ''));
     parts.forEach((x, i) => { if (x.length > 60) fit(d.children[i], x); });
   };
-  if (p.error) {
+  if (hidden(p) && !isOpen(r.id, 'open')) {
+    return;
+  } else if (undecided(p) && !isOpen(r.id, 'why')) {
+    div('check open', '<b>No verdict.</b>');
+  } else if (p.error) {
     const d = div('err', message(p.error)), row = document.createElement('div');
     for (const ch of p.choices || []) {
       const b = document.createElement('button');
@@ -681,8 +687,6 @@ function paintPart(r, p, o, many, source, typed) {
       row.append(b);
     }
     if (row.children.length) d.append(row);
-  } else if (hidden(p) && !isOpen(r.id, 'open')) {
-    return;
   } else if (p.checks) {
     const tell = !practicing() || isOpen(r.id, 'why');
     if (put && tell) numbered(put.tex);
@@ -690,7 +694,7 @@ function paintPart(r, p, o, many, source, typed) {
     p.checks.forEach((k, i) => {
       if (k.status === 'true' && p.same?.[i]) return div('check open', '<b>True,</b> but both sides are the same.');
       if (k.status === 'false' && !tell) return div('check false', `<b>Not always true</b>${k.slip ? `<span class="more">${message(k.slip)}</span>` : ''}`);
-      div('check ' + k.status, `<b>${said[k.status]}</b> ${k.tex ? k.tex.split(/(?<=,)\\; /).map(t => `<span class="piece">${tex(t, true)}</span>`).join(' ') : message(k.note || '')}${k.more ? `<span class="more">${message(k.more)}</span>` : ''}`);
+      div('check ' + k.status, `<b>${said[k.status]}</b> ${k.tex ? k.tex.split(/(?<=,)\\; /).map(t => `<span class="piece">${tex(t, true)}</span>`).join(' ') : message(reason(r.id, k))}${k.more ? `<span class="more">${message(k.more)}</span>` : ''}`);
     });
   } else if (p.plot) {
     o.append(graph(p.plot));
