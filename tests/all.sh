@@ -25,6 +25,7 @@ X
   run blocks node tests/blocks.mjs "$PW" ${u}1/ "$T"; run random node tests/random.mjs "$PW" ${u}5/ "$T"; run monkey node tests/monkey.mjs "$PW" ${u}6/ "$T/s6" $RANDOM
   run slow bash -c 'node tests/slow.mjs "$0" "$1" "$2/s0" && for t in preview bold transpose; do node tests/$t.mjs "$0" "$1" "$2" || exit 1; done' "$PW" ${u}0/ "$T"; run recover node tests/recover.mjs "$PW" ${u}7/ "$T" "kill \$(cat $T/7.pid)" "bash $T/start.sh"
   wait $W; W=; for k in 1 2 3; do run keypad$k env KEYPAD=1 node tests/typing.mjs "$PW" ${u}8/ $k/3; done; run phone node tests/phone.mjs "$PW" ${u}9/
+  run phonelinux env PLATFORM=Linux node tests/phone.mjs "$PW" ${u}4/; run phonewindows env PLATFORM=Windows node tests/phone.mjs "$PW" ${u}5/      # MathLive has other keyboard layouts there
   wait $W; W=                                     # these depend on time, so the math must not compete with them
 fi
 if [ "${PART:-math}" = math ]; then

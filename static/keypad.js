@@ -2,10 +2,16 @@
 // would bypass the rules for typing in app.js. A key here sends the field the same events as a key of a real keyboard,
 // so that a line means the same however it was typed (tests/typing.mjs with KEYPAD=1).
 
-const CODES = {Backspace: 'Backspace', Enter: 'Enter', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', ' ': 'Space'};
+// The place of each key on a US keyboard, without and with Shift. Without a place MathLive looks for one in a keyboard layout of the
+// system, and on Linux it found < on the key that it uses for a backslash.
+const CODES = {Backspace: 'Backspace', Enter: 'Enter', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', ' ': 'Space'}, SHIFTED = new Set();
+for (const [code, plain, shifted] of [['Minus', '-', '_'], ['Equal', '=', '+'], ['BracketLeft', '[', '{'], ['BracketRight', ']', '}'], ['Semicolon', ';', ':'], ['Quote', "'", '"'], ['Comma', ',', '<'], ['Period', '.', '>'],
+  ['Slash', '/', '?'], ['Backquote', '`', '~'], ['Backslash', '\\', '|'], ...[...')!@#$%^&*('].map((c, i) => ['Digit' + i, String(i), c]), ...[...'abcdefghijklmnopqrstuvwxyz'].map(c => ['Key' + c.toUpperCase(), c, c.toUpperCase()])]) {
+  CODES[plain] = CODES[shifted] = code; SHIFTED.add(shifted);
+}
 export function press(f, key) {
   const sink = f.shadowRoot.querySelector('.ML__keyboard-sink');
-  if (!sink.dispatchEvent(new KeyboardEvent('keydown', {key, code: CODES[key] ?? '', bubbles: true, composed: true, cancelable: true}))) return;
+  if (!sink.dispatchEvent(new KeyboardEvent('keydown', {key, code: CODES[key], shiftKey: SHIFTED.has(key), bubbles: true, composed: true, cancelable: true}))) return;
   if (key.length === 1) sink.dispatchEvent(new InputEvent('input', {data: key, inputType: 'insertText', bubbles: true, composed: true}));
 }
 

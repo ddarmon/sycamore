@@ -495,7 +495,8 @@ const letterwise = s => { for (let i; (i = s.search(/\\(mathbf|boldsymbol|bm)\{/
 const plain = s => { let t = (letterwise(s.replace(/\\operatorname\{\\mathrm\{([^}]*)\}\}/g, '\\operatorname{$1}').replace(/\\mathrm\{(\w\w+)\}/g, '$1')).match(/\\[a-zA-Z]+|\\.|\S/g) || []).filter(x => !drop.has(x)).map(x => rename[x] ?? x), n; do { n = t.length; t = t.flatMap((x, i) => x === '{' && t[i + 2] === '}' || x === '}' && t[i - 2] === '{' ? [] : [x]); } while (t.length < n); return t.join(' '); };
 const b = await launch(dir), keypad = !!process.env.KEYPAD, p = await b.newPage(keypad ? phone : {viewport: {width: 1300, height: 900}}), errs = [];
 p.setDefaultTimeout(4000 * patience); p.on('pageerror', e => errs.push(e.message));
-await p.goto(url); await p.waitForFunction(() => window.sheet?.fresh); const tap = tapper(p), fresh = () => keypad ? p.evaluate(() => sheet.fresh()) : p.click('#new'); await fresh(); await p.waitForSelector('math-field'); const was = await p.evaluate(() => sheet.cells[0].id);
+await p.goto(url); await p.waitForFunction(() => window.sheet?.fresh); const tap = tapper(p), fresh = () => keypad ? p.evaluate(() => sheet.fresh()) : p.click('#new'); await fresh(); await p.waitForFunction(() => document.activeElement?.tagName === 'MATH-FIELD');      // the cursor is placed a moment after the sheet opens, and that must not happen while the next one is typed in
+const was = await p.evaluate(() => sheet.cells[0].id);
 await p.route('**/api/eval', r => r.fulfill({status: 200, body: ''})); await fresh(); await p.waitForFunction(was => sheet.cells[0] && sheet.cells[0].id !== was && document.activeElement?.tagName === 'MATH-FIELD', was);        // only the typing is tested here
 let bad = 0;
 for (const [keys, want] of lines) {
