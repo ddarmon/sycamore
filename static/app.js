@@ -970,17 +970,19 @@ document.addEventListener('keydown', e => { if (name && e.ctrlKey && !e.metaKey 
 $('#remove').onclick = () => { const c = cellOf(last); if (c) remove(mode === 'command' ? picked().map(c => c.id) : [c.id]); };
 keypad({start: f => { f._mathfield.flushInlineShortcutBuffer(); letters = ''; }, bold, hide: () => { evaluate(); command(last); }});
 // A phone can end a page in the background without a word, and the sheet can be changed on another computer in the meantime.
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (dirty) save(); } else fetchNewer(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else fetchNewer(); });
 async function fetchNewer() {
+  let done; do await (done = saving); while (done !== saving);      // work that is being saved is not on disk yet, and the save can still fail
   sync();
-  if (!name || dirty || !stampNow) return;
+  if (dirty) return save();
+  if (!name || !stampNow) return;
   const n = name, mine = visit, was = stampNow;
   try {
     const r = await api('/api/stamp', {name: n}); if (!r.ok) return;
     const {stamp} = await r.json(); if (!stamp || stamp === was) return;
     const o = await api('/api/open', {name: n}); if (!o.ok) return;
     const j = await o.json(); sync();
-    if (mine !== visit || dirty || stampNow !== was) return;      // something was typed: the save finds out that the file is newer
+    if (mine !== visit || dirty || saving !== done || stampNow !== was) return;      // something was typed or the sheet was renamed: the save finds out that the file is newer
     load(j.cells, j.name, j.stamp, j.meta, j.place); say('This sheet was changed somewhere else. This is the newer version.');
   } catch {}      // save says when the server is not running
 }

@@ -1,15 +1,26 @@
 """Which names the server answers to: this computer's own, and the one in SYCAMORE_HOST. Every other name is refused, so that a page elsewhere cannot reach it."""
 import http.client
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 PORT, bad = 7468, 0
 for extra in ("", "Mac.example.ts.net:8451"):
     with tempfile.TemporaryDirectory() as d:
         srv = subprocess.Popen([sys.executable, "-m", "sycamore"], env={**os.environ, "SYCAMORE_DIR": d, "SYCAMORE_PORT": str(PORT), "SYCAMORE_HOST": extra}, stdout=subprocess.DEVNULL)
+
+        def post(host, path, body):
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+            c.request("GET", "/", headers={"Host": f"localhost:{PORT}"})
+            token = re.search(r'name="?token"? content="([^"]+)"', c.getresponse().read().decode())[1]
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+            c.request("POST", path, json.dumps(body), {"Host": host, "X-Token": token})
+            return c.getresponse().status
 
         def ask(host, path="/", token=""):
             c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
@@ -27,6 +38,15 @@ for extra in ("", "Mac.example.ts.net:8451"):
                 got = ask(host, path)
                 bad += got != want
                 print("ok  " if got == want else "FAIL", repr(extra), repr(host), path, got)
+            got, want = post("mac.example.ts.net:8451", "/api/stamp", {"name": "None"}), 200 if extra else 403
+            bad += got != want
+            print("ok  " if got == want else "FAIL", repr(extra), "with the token", got)
+            with ThreadPoolExecutor(2) as two:      # two devices save the same new sheet at once: one of them must hear of the other
+                for i in range(20):
+                    got = sorted(two.map(lambda t: post(f"localhost:{PORT}", "/api/save", {"name": f"Both {i}", "stamp": "", "cells": [{"id": "a", "type": "text", "text": t}]}), "xy"))
+                    if got != [200, 409]:
+                        bad += 1
+                        print("FAIL two saves at once", got)
         finally:
             srv.terminate()
             srv.wait()

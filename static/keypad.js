@@ -32,7 +32,7 @@ const OPEN = /^(sum|prod|int|nabla)$/;               // app.js waits for the _ o
 // start: called before a whole word is typed, so that it does not run into the letters before it. bold and hide: what those keys do.
 export function keypad({start, bold, hide}) {
   const touch = matchMedia('(hover: none) and (pointer: coarse)'), pad = document.createElement('div');
-  let upper = false, layer = '123', again;
+  let upper = false, layer = '123', again, real = false;      // real: the last key was one of a real keyboard
   const field = () => document.activeElement?.tagName === 'MATH-FIELD' ? document.activeElement : null;
   pad.id = 'keypad'; pad.hidden = true; pad.setAttribute('role', 'toolbar'); pad.setAttribute('aria-label', 'Keys for math');
   document.body.append(pad);
@@ -77,8 +77,9 @@ export function keypad({start, bold, hide}) {
   };
   for (const n of ['mousedown', 'touchend']) pad.addEventListener(n, e => { if (n === 'mousedown' || e.cancelable) e.preventDefault(); });      // the cursor stays in the line, and two quick taps do not zoom
   for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => clearTimeout(again));
-  document.addEventListener('focusin', () => { if (touch.matches && field()) show(true); });
+  document.addEventListener('focusin', () => { if (touch.matches && field() && !real) show(true); });
   document.addEventListener('focusout', () => setTimeout(() => { if (!field()) show(false); }, 50));
+  document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') real = false; }, true);
   document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.target.closest?.('math-field')) setTimeout(() => { if (field()) show(true); }, 50); });
-  document.addEventListener('keydown', e => { if (e.isTrusted && field() && !/^(Meta|Control|Alt|Shift)$/.test(e.key)) show(false); }, true);      // there is a real keyboard
+  document.addEventListener('keydown', e => { if (e.isTrusted && field() && !/^(Meta|Control|Alt|Shift)$/.test(e.key)) { real = true; show(false); } }, true);      // there is a real keyboard
 }

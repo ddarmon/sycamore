@@ -35,5 +35,22 @@ const other = text => p.evaluate(async text => { const h = {'X-Token': document.
 const calm = async () => { await p.evaluate(() => sheet.save()); };
 await calm(); await other('from the other computer'); await back(); await p.waitForFunction(() => sheet.cells.length === 1); is('the newer version is shown', await values(), ['T:from the other computer']);
 await p.waitForTimeout(300); await calm(); await other('again'); await p.tap('[data-add=math]'); await p.waitForSelector('#keypad:not([hidden])'); await tap('5+5'); await back(); await p.waitForFunction(() => /\(copy /.test(sheet.name)); is('work that is not saved goes to a copy', (await values()).includes('5+5'), true);
+// the same while a save is held up, as by a phone that sleeps: what was typed must end up on disk
+const hide = h => p.evaluate(h => { Object.defineProperty(document, 'hidden', {value: h, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }, h);
+const disk = () => p.evaluate(async () => { const h = {'X-Token': document.querySelector('meta[name=token]').content}, {sheets} = await (await fetch('/api/sheets', {headers: h})).json(); return (await Promise.all(sheets.map(async name => (await (await fetch('/api/open', {method: 'POST', headers: h, body: JSON.stringify({name})})).json()).cells.map(c => c.latex ?? c.text)))).flat(); });
+const start = async () => { await p.unrouteAll({behavior: 'ignoreErrors'}); await hide(false); await p.evaluate(async () => { await sheet.save(); await sheet.fresh(); }); await p.waitForFunction(() => document.activeElement?.tagName === 'MATH-FIELD'); await tap('1\n'); await settled(); await calm(); await p.waitForTimeout(300); };
+const lands = async (n, x) => { let ok = false; for (let i = 0; i < 40 * patience && !ok; i++) { ok = (await disk()).includes(x); await p.waitForTimeout(100); } is(n, ok, true); };
+await start(); await tap('70701'); await p.evaluate(() => { Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(300); is('hiding the page saves', (await disk()).includes('70701'), true);
+for (const [how, x] of [['is cut off', '70702'], ['fails', '70703']]) {
+  await start(); let go, first = true; const held = new Promise(r => { go = r; });
+  await p.route('**/api/save', async r => { if (!first || !r.request().postData().includes(x)) return r.continue(); first = false; await held; return how === 'fails' ? r.fulfill({status: 502, body: 'Bad Gateway'}) : r.abort('connectionreset'); });
+  await tap(x); await hide(true); await p.waitForTimeout(300); await other('meanwhile'); await hide(false); await p.waitForTimeout(500); go(); await lands(`nothing is lost when a save ${how}`, x);
+}
+{ await start(); let go, first = true; const held = new Promise(r => { go = r; }); await other('meanwhile');      // typed while the newer version is on its way, and that save fails
+  await p.route('**/api/open', async r => { const a = await r.fetch(); await p.waitForTimeout(1800); await r.fulfill({response: a}); }, {times: 1});
+  await p.route('**/api/save', async r => { if (!first || !r.request().postData().includes('70704')) return r.continue(); first = false; await held; return r.abort('connectionreset'); });
+  await hide(true); await hide(false); await p.waitForTimeout(200); await tap('70704'); await p.waitForTimeout(2300); go(); await lands('nor when it starts while the newer version is on its way', '70704'); }
+await start(); await p.keyboard.type('2'); await p.waitForSelector('#keypad', {state: 'hidden'}); await p.keyboard.press('Enter'); await p.waitForTimeout(200); is('the keys stay away while a real keyboard is used', await pad(), false);
+await p.tap('math-field >> nth=0'); await p.waitForSelector('#keypad:not([hidden])'); is('and a finger brings them back', await pad(), true);
 if (errs.length) { bad++; console.log('FAIL page errors', errs); }
 await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASS');

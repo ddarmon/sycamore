@@ -261,6 +261,9 @@ def shared(notes):
     return out
 
 
+SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128                        # a page load opens many connections at once
@@ -345,22 +348,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])
-                now = stamp(p)
-                if now != b.get("stamp", ""):
-                    return self.send({"conflict": True}, 409)
-                ready()
-                tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
-                if new := not p.exists():
-                    sheet_path(b["name"], new=True)
-                created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
-                try:
-                    tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
-                    os.replace(tmp, p)
-                finally:
-                    tmp.unlink(missing_ok=True)
-                if new:
-                    LIBRARY.touch(b["name"])
-                return self.send({"stamp": stamp(p)})
+                with SAVING:
+                    if conflict := stamp(p) != b.get("stamp", ""):
+                        reply = {"conflict": True}
+                    else:
+                        ready()
+                        tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
+                        if new := not p.exists():
+                            sheet_path(b["name"], new=True)
+                        created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
+                        try:
+                            tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
+                            os.replace(tmp, p)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        if new:
+                            LIBRARY.touch(b["name"])
+                        reply = {"stamp": stamp(p)}
+                return self.send(reply, 409 if conflict else 200)
             if self.path == "/api/eval":
                 def emit(*rs):
                     if not begun:                   # not before the sheet has been read, so that an error can still be reported
