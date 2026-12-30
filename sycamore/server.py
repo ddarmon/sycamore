@@ -22,12 +22,15 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 SHEETS = Path(os.environ.get("SYCAMORE_DIR", ROOT / "sheets"))
 PORT = int(os.environ.get("SYCAMORE_PORT", "7431"))
+HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+if os.environ.get("SYCAMORE_HOST"):                 # the name under which a proxy on this computer passes the page on, such as tailscale serve
+    HOSTS.add(os.environ["SYCAMORE_HOST"].strip().lower())
 LIMIT = float(os.environ.get("SYCAMORE_SECONDS", "20"))
 START = 120                                         # seconds for SymPy to start, on a slow or busy computer
 MEMORY_KB = 2_000_000
 END = ".sycamore"                                   # a Jupyter notebook with an ending of its own, so that a double-click opens it in Sycamore
 TOKEN = secrets.token_urlsafe(24)
-VERSION = hashlib.sha256(b"".join((STATIC / f).read_bytes() for f in ("app.js", "typing.js", "index.html", "style.css"))).hexdigest()[:12]
+VERSION = hashlib.sha256(b"".join((STATIC / f).read_bytes() for f in ("app.js", "typing.js", "keypad.js", "index.html", "style.css"))).hexdigest()[:12]
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -286,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def allowed(self, api):
-        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        if (self.headers.get("Host") or "").lower() not in HOSTS:
             return False
         return not api or secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
 
@@ -329,6 +332,8 @@ class Handler(BaseHTTPRequestHandler):
                 nb = json.loads(p.read_text())
                 LIBRARY.touch(name)
                 return self.send({"name": name, "place": place(p), "cells": from_notebook(nb), "meta": nb.get("metadata", {}), "stamp": stamp(p)})
+            if self.path == "/api/stamp":           # has the file changed since the page read it?
+                return self.send({"stamp": stamp(sheet_path(b["name"]))})
             if self.path == "/api/rename":
                 p, q = sheet_path(b["name"]), sheet_path(b["to"], new=True)
                 if p.parent != q.parent:
