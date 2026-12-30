@@ -22,9 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 SHEETS = Path(os.environ.get("SYCAMORE_DIR", ROOT / "sheets"))
 PORT = int(os.environ.get("SYCAMORE_PORT", "7431"))
-HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
-if os.environ.get("SYCAMORE_HOST"):                 # the name under which a proxy on this computer passes the page on, such as tailscale serve
-    HOSTS.add(os.environ["SYCAMORE_HOST"].strip().lower())
+HOST = os.environ.get("SYCAMORE_HOST", "").strip().lower()      # the name under which a proxy on this computer passes the page on, such as tailscale serve
 LIMIT = float(os.environ.get("SYCAMORE_SECONDS", "20"))
 START = 120                                         # seconds for SymPy to start, on a slow or busy computer
 MEMORY_KB = 2_000_000
@@ -289,7 +287,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def allowed(self, api):
-        if (self.headers.get("Host") or "").lower() not in HOSTS:
+        host = (self.headers.get("Host") or "").lower()
+        if not host or host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}", HOST):
             return False
         return not api or secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
 

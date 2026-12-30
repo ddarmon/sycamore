@@ -5,7 +5,8 @@ const [,, dir, url] = process.argv, b = await launch(dir), p = await b.newPage(p
 let bad = 0; const is = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', n, ok ? '' : `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); };
 const tap = tapper(p), pad = () => p.isVisible('#keypad'), n = () => p.evaluate(() => sheet.cells.length), values = () => p.evaluate(() => sheet.cells.map(c => c.type === 'math' ? sheet.view.get(c.id).field.value : 'T:' + c.text));
 const settled = async () => { await p.waitForTimeout(400 * patience); await p.waitForFunction(() => !document.querySelector('.cell.stale') && !/Working/.test(document.querySelector('#status').textContent), null, {timeout: 60000 * patience}); };
-await p.goto(url); await p.waitForFunction(() => window.sheet); is('no keys on the list of sheets', await pad(), false);
+await p.goto(url); await p.waitForFunction(() => window.sheet?.fresh);      // until then it is the element with that id
+ is('no keys on the list of sheets', await pad(), false);
 await p.tap('#new'); await p.waitForSelector('#keypad:not([hidden])');
 is('nothing is wider than the phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 is('every key can be hit', await p.evaluate(() => [...document.querySelectorAll('#keypad button')].every(b => { const r = b.getBoundingClientRect(); return r.width >= 30 && r.height >= 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })), true);
