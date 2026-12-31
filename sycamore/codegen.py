@@ -490,21 +490,27 @@ class Gen:
         return py
 
     def is_complex(self, tex):
-        """Is this the name of a number declared with ℂ, or of a value with such a number or the imaginary unit in its formula?"""
-        flat, todo, seen = lambda t: re.sub(r"[{}\s]", "", t), [], set()
-        todo += [k for k, d in self.env.defs.items() if flat(d.tex) == flat(tex) and d.kind in ("name", "value")]
-        if any(f.assume == "" and flat(tex).startswith(flat(k.strip("|")) + "_") for k, f in self.env.families.items()):
-            return True
-        while todo:
-            k = todo.pop()
-            d = self.env.defs.get(k)
-            if d is None or k in seen:
-                continue
-            seen.add(k)
-            if getattr(d, "assume", None) == "" or "'const', v='i'" in repr(d.node):
-                return True
-            todo += [*d.free, *d.uses]
-        return False
+        """Is this the name of a number declared with ℂ?"""
+        flat = lambda t: re.sub(r"[{}\s]", "", t)
+        return any(f.assume == "" and flat(tex).startswith(flat(k.strip("|")) + "_") for k, f in self.env.families.items()) or \
+            any(d.kind == "name" and getattr(d, "assume", None) == "" and flat(d.tex) == flat(tex) for d in self.env.defs.values())
+
+    def beside(self, n, code):
+        """The code for z̄, which looks at the value of z when there is one."""
+        z = n.but(acc=None if n.acc == "bar" else n.acc, star=n.star.replace("*", ""))
+        if n.bold or z.star or z.acc or self.key(z) == self.key(n):
+            return code
+        d = self.get(self.key(z))
+        if not (self.key(z) in self.scope or d and d.kind == "value" or self.numbers(z) and (self.parent(z) or self.row(z))):
+            return code
+        saved = dict(self.free), dict(self.uses), dict(self.syms), dict(self.deps)
+        try:
+            return f"ws.no_bar({code}, {self.g_sym(z).code})"
+        except MathError:
+            self.free, self.uses, self.syms, self.deps = saved
+            return code
+        finally:
+            self.free, self.uses = saved[:2]
 
     def name_code(self, d):
         """A declared name."""
@@ -723,7 +729,7 @@ class Gen:
             self.one_subscript(n, len(nums))
             self.uses.update(fam.uses)
             return E(f"ws.item({self.tex(n.but(sub=None))!r}, {nums[0]}, law={self.name_code(fam)})", ATOM, "s", tex, ATOM)
-        return E(self.symbol(n, fam.assume if fam and nums else "real=True"), ATOM, "s", tex, ATOM)
+        return E(self.beside(n, self.symbol(n, fam.assume if fam and nums else "real=True")), ATOM, "s", tex, ATOM)
 
     def delta(self, n):
         """δ_{ij} is 1 when i = j and 0 otherwise, unless δ is used for something else."""

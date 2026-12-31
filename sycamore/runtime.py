@@ -1565,6 +1565,13 @@ def numeric(a, what):
     return a
 
 
+def no_bar(sym, x):
+    """The name z̄, which is a name of its own, as for a mean. Not next to a z that is not real, where it would be read as the conjugate."""
+    if any(isinstance(q, sp.Basic) and not is_any(q) and unreal(q) and grow(sp.im(q)) != 0 for q in (x if is_mat(x) else [x])):
+        raise MathError("I do not know complex conjugates yet. For $z\\bar{z}$, write $|z|^2$.")
+    return sym
+
+
 def unreal(e):
     """Can e be a number that is not real? It has the imaginary unit in it, or a name declared with ℂ."""
     return isinstance(e, sp.Basic) and (e.has(sp.I) or any(type(q) is sp.Symbol and q.is_real is None for q in loose(e)) or any(q.is_real is None for q in e.atoms(sp.Indexed)))
@@ -2347,13 +2354,19 @@ def settle(e):
 def integral(f, name, lo, hi):
     if any(unreal(q) for q in (lo, hi)) and kinked(f, 1):
         raise MathError("I can integrate between complex numbers only a formula without absolute values, and without roots or logarithms that depend on the branch.")
-    no_branches(f(sp.Dummy(name, real=True)))
     try:
         out = integral_(f, name, lo, hi)
     except TypeError as e:
         if "non-real" not in str(e):
             raise
         raise MathError("I cannot find this integral between complex numbers.")
+    far = any(unreal(q) for q in (lo, hi))
+    x = sp.Dummy(name) if far else sp.Dummy(name, real=True)
+    for body, value in pairs_of(f(x), out):
+        if far or unreal(body):
+            ok = along(body, x, sp.sympify(lo), sp.sympify(hi), value)
+            if ok is False or ok is None and (cut_in(body, [x]) or cut_in(value, value.free_symbols) or far and any(q.exp.is_negative and q.base.has(x) for q in body.atoms(sp.Pow))):
+                raise MathError("I cannot confirm this integral for complex numbers: there can be a point on the way where the function has no value, or where a root or a logarithm changes its branch.")
     if not isinstance(out, sp.Basic) or is_any(out):
         return out
     if out.has(sp.I):
@@ -2706,13 +2719,45 @@ def antiderivative(f, x):
     if not getattr(x, "is_Symbol", False):
         raise MathError("This variable already has a value, so the integral needs limits.")
     body = f(x)
-    no_branches(body)
-    if is_mat(body):
-        return body.applyfunc(lambda e: settle(sp.integrate(visible(e, x, "integrate"), x) + constant([x])))
-    return settle(sp.integrate(visible(scalar(body, "An integral"), x, "integrate"), x) + constant([x]))
+
+    def one(e):
+        out = sp.integrate(visible(e, x, "integrate"), x)
+        if unreal(e) and not out.has(sp.Integral):
+            told = [within(2, lambda: agree_at(slope, e, p)) for slope in [out.diff(x)] for p in places(slope, e)]
+            if False in told or True not in told and cut_in(e, [x]):
+                raise MathError(BRANCH)
+        return settle(out + constant([x]))
+    return body.applyfunc(one) if is_mat(body) else one(scalar(body, "An integral"))
 
 
 def limit(f, name, to, side="+-"):
+    try:
+        out = limit_(f, name, to, side)
+    except TypeError as e:
+        if "non-real" not in str(e):
+            raise
+        raise MathError("I cannot find this limit at a complex number.")
+    if isinstance(to, sp.Basic) and unreal(to):     # from every direction, not only from the left and the right
+        u = sp.Dummy()
+        body, told = f(u), []
+
+        def look(point, way):
+            want = case_at(out, point)
+            near_ = case_at(body, point | {u: to.subs(point) + sp.Rational(1, 10**20) * way})
+            if want is None or near_ is None or not (want.is_number and near_.is_number):
+                return None
+            a, b = sp.N(near_, 30, maxn=200), sp.N(want, 30)
+            return bool(abs(a - b) < 1e-6 * (1 + abs(b))) if a.is_finite and b.is_finite else False
+        for point in places(to, out, body) if isinstance(body, sp.Basic) and not is_any(body) else ():
+            told += [within(1, lambda: look(point, way)) for way in (1, -1, sp.I, -sp.I, 3 + 2 * sp.I, -2 + 3 * sp.I, -3 - 2 * sp.I, 2 - 3 * sp.I)]
+            if False in told or not point.keys() - {u}:
+                break
+        if False in told or out.has(sp.oo, -sp.oo, sp.zoo) or True not in told and cut_in(body, [u]):
+            raise MathError("I cannot confirm this limit from every direction in the complex plane.")
+    return out
+
+
+def limit_(f, name, to, side):
     to = sp.sympify(scalar(to, "A limit"))
     x = sp.Dummy(name, real=True)
     body = visible(sp.sympify(scalar(f(x), "A limit")), x, "take a limit")
@@ -3025,24 +3070,118 @@ def diff1(e, v):
 KINKED = (sp.Abs, sp.sign, sp.Max, sp.Min, sp.re, sp.im, sp.arg, sp.conjugate)
 
 
+PLACES = [sp.Rational(a, 10) + sp.I * sp.Rational(b, 10) for a, b in ((7, 4), (-20, 30), (-13, -8), (3, -26), (-4, 53), (31, -47), (-62, 19), (17, 91), (-33, -74), (2, 1))]
+
+
+def places(*es):
+    """Values for the names in es: real numbers, or complex ones for names declared with ℂ. Nothing where a name stands for more than a number."""
+    names_ = sorted({q for e in es for q in e.free_symbols | e.atoms(sp.Indexed) if not isinstance(q, sp.IndexedBase)}, key=str)
+    if any(isinstance(q, (Atom, Family, Constant, Random)) or is_random(q) for q in names_) or any(e.has(AppliedUndef, sp.Sum, sp.Product) for e in es):
+        return
+    inner = {k for q in names_ if isinstance(q, sp.Indexed) for k in q.free_symbols}
+    for t, _ in enumerate(PLACES):
+        rng, point, known = random.Random(t), {}, {}
+        for i, q in enumerate(names_):
+            if q not in inner:
+                v = PLACES[(t + 3 * i) % len(PLACES)] if q.is_real is None else draw(sp.Dummy(**q.assumptions0) if isinstance(q, sp.Indexed) else q, t + 6, i, rng, known)
+                if v is None:
+                    break
+                point[q] = v
+                known[str(q)] = v
+        else:
+            yield point
+
+
+def case_at(e, point):
+    """e at this point as a formula without cases, or None."""
+    try:
+        e = e.xreplace({q: point[q] for q in point if isinstance(q, sp.Indexed)}).subs(point, simultaneous=True)
+        return None if e.has(sp.Piecewise, sp.Integral, sp.nan, sp.zoo, sp.oo, -sp.oo) else e
+    except TypeError:                               # a condition compares numbers that are not real
+        return None
+
+
+def agree_at(a, b, point):
+    """Are a and b the same number here? None when that cannot be told."""
+    u, v = case_at(a, point), case_at(b, point)
+    if u is None or v is None or not (u.is_number and v.is_number):
+        return None
+    u, v = sp.N(u, 20), sp.N(v, 20)
+    return bool(abs(u - v) < 1e-9 * (1 + abs(u))) if u.is_finite and v.is_finite else None
+
+
+def one_case(e):
+    """The formula in a value with cases, where the others say only what holds at single points or have no formula. Otherwise e."""
+    def pick(q):
+        good = [(v, c) for v, c in q.args if not v.has(sp.Integral)]
+        return good[0][0] if good and (len(good) == 1 or all(not isinstance(r, (sp.Lt, sp.Le, sp.Gt, sp.Ge)) or r.has(sp.oo, -sp.oo) for _, c in good if isinstance(c, sp.Basic) for r in c.atoms(sp.core.relational.Relational))) else q
+    return e.replace(lambda q: isinstance(q, sp.Piecewise), pick)
+
+
 def kinked(f, n):
-    """Does the function f of n numbers have an absolute value or the like in it? For a real x, |x|^2 would be x^2 at once."""
+    """Is the function f of n numbers another formula for complex numbers than for real ones? It is with an absolute value, and √(x²) is |x| for a real x only."""
     us, vs = [sp.Dummy() for _ in range(n)], [sp.Dummy(real=True) for _ in range(n)]
     g, h = f(*us), f(*vs)
     if not all(isinstance(e, sp.Basic) and not is_any(e) or is_mat(e) for e in (g, h)):
         return True
-    pairs = list(zip(g, h)) if is_mat(g) else [(g, h)]
     back = dict(zip(vs, us))
-    return any(a.has(*KINKED) or b.has(*KINKED) or grow(a - b.xreplace(back)) != 0 for a, b in pairs)      # √(x²) is |x| and ln(e^x) is x for a real x only
+    for a, b in zip(g, h) if is_mat(g) else [(g, h)]:
+        a, b = one_case(a), one_case(b).xreplace(back)
+        if any(e.has(sp.Piecewise, *KINKED) for e in (a, b)):
+            return True
+        if a != b:
+            told = [within(2, lambda: agree_at(a, b, p)) for p in places(a, b)]
+            if False in told or True not in told and grow(a - b) != 0:
+                return True
+    return False
 
 
-def no_branches(body):
-    """SymPy turns ln(e^(ix)) into ix inside an integral, which is wrong for a large x."""
-    for e in body if is_mat(body) else [body]:
-        for q in e.atoms(sp.log, sp.Pow) if isinstance(e, sp.Basic) and not is_any(e) else ():
-            u = q.args[0]
-            if (isinstance(q, sp.log) or not q.exp.is_integer and u != sp.E) and unreal(u) and u.has(sp.Pow, sp.exp, sp.Mul):
-                raise MathError("There is a root or a logarithm of a complex number in here, whose branch I cannot follow.")
+BRANCH = "There is a root or a logarithm of a complex number in here, whose branch I cannot follow."
+
+
+def cut_in(e, vs):
+    """Is there a root or a logarithm of a complex number in e that changes with one of the names vs?"""
+    return isinstance(e, sp.Basic) and not is_any(e) and any((isinstance(q, sp.log) or not q.exp.is_integer and q.base != sp.E) and q.args[0].has(*vs) and unreal(q.args[0]) for q in e.atoms(sp.log, sp.Pow)) if vs else False
+
+
+def along(body, x, lo, hi, out):
+    """Does the result of an integral with complex numbers match numbers? SymPy can miss a pole on the way, and the branch of a logarithm. None when that cannot be told."""
+    if out.has(sp.Integral):
+        return True
+    t, finite, told = sp.Dummy(real=True), lo.is_finite is not False and hi.is_finite is not False, 0
+    f = body.xreplace({x: lo + (hi - lo) * t}) * (hi - lo) if finite else body
+    cuts = [mpmath.mpf(q) for q in ("0", "0.137", "0.291", "0.433", "0.578", "0.719", "0.853", "1")]
+
+    def look(point):
+        want = case_at(out, point)
+        if want is None or not want.is_number:
+            return None
+        want = mpmath.mpmathify(sp.N(want, 20))
+        g = f.xreplace({q: point[q] for q in point if isinstance(q, sp.Indexed)}).subs(point, simultaneous=True)
+        if g.has(sp.Integral, sp.Piecewise):
+            return None
+        if finite:
+            h, got, err = sp.lambdify(t, g, NUMERIC), mpmath.mpf(0), mpmath.mpf(0)
+            for p, q in zip(cuts, cuts[1:]):
+                v, e = mpmath.quad(h, [p, q], error=True)
+                got, err = got + v, err + e
+        else:
+            got, err = quadrature(g, x, *(sp.sympify(q).subs(point) for q in (lo, hi)))
+        if not mpmath.isfinite(got) or err > 0.05 * (1 + abs(got)):
+            return False if finite else None        # a pole on the way
+        return bool(abs(got - want) < 1e-6 * (1 + abs(got)) + 20 * err)
+    for point in places(f.xreplace({x: t}), out, lo, hi):
+        point.pop(t, None)
+        point.pop(x, None)
+        ok = within(3, lambda: look(point))
+        if ok is False:
+            return False
+        told += ok is True
+    return True if told else None
+
+
+def pairs_of(a, b):
+    return list(zip(a, b)) if is_mat(a) and is_mat(b) else [(sp.sympify(a), sp.sympify(b))] if not is_any(a) and not is_any(b) else []
 
 
 def smooth_in(e, v):
@@ -3276,7 +3415,7 @@ def deriv(f, *vs):
         return deriv_square(f, vs)
     us = [sp.Symbol(name + "\u2009" * (i + 1), real=True) for i, (_, _, name) in enumerate(vs)]       # names nobody can type, so that at() finds them inside atoms too
     if any(not is_any(v[0]) and unreal(sp.sympify(v[0])) for v in vs) and kinked(f, len(vs)):
-        raise MathError("This function has an absolute value or the like in it, so it has no derivative at complex numbers.")
+        raise MathError("I can take a derivative at complex numbers only of a formula without absolute values, and without roots or logarithms that depend on the branch.")
     d = diff(f(*us), *[(u, n) for u, (_, n, _) in zip(us, vs)])
     EASY.append(1)
     try:
@@ -4093,7 +4232,8 @@ def real_only(e):
 
 def expect(e, apart=(), given=(), on=()):
     outside(given)
-    no_branches(tidy(e))
+    if any(cut_in(q, randoms(q)) for q in (e if is_mat(e) else [e]) if isinstance(q, sp.Basic) and not is_any(q)):
+        raise MathError(BRANCH)
     e, apart = tidy(e), frozenset(map(frozenset, apart))
     real_only(e)
     if on:
@@ -6428,7 +6568,7 @@ def told_apart(a, b, given, where):
         return None
     needs = [e for e, _ in demands(a) | demands(b) if not unreal(e) and not any(label(q) or isinstance(q, sp.Dummy) for q in e.free_symbols)]      # √x and ln x mean that x is not negative, as everywhere else
     must = [("least", e) for e in needs] + [("least", g) for g in given] + list(where)
-    rng, start, met, other = random.Random(7), time.monotonic(), False, None
+    rng, start, met, others = random.Random(7), time.monotonic(), False, []
     everything = {s.name for x in [a, b] for s in loose(x)}
     for t in range(16 if any(loose(x) | functions(x).keys() for x in (a, b)) else 1):
         if time.monotonic() - start > 5:
@@ -6454,9 +6594,13 @@ def told_apart(a, b, given, where):
             if any(within(2, lambda: compare(q, 0)) in (1, -1) for q in within(2, d.as_real_imag, ())):
                 if not broken:
                     return story(point, funs, sides[:2], "=")
-                other = other or (point, funs, sides[:2])
-    if other and not met and any(within(1, lambda: sp.simplify(p / q).is_negative) for p, q in itertools.combinations([e for e in needs if e != 0], 2)):
-        return story(*other, "=")                   # √x and √(-x): x cannot satisfy both, so these are principal values
+                others.append((broken, (point, funs, sides[:2])))
+    if others and not met:                          # √x and √(-x): x cannot satisfy both, so these are principal values. A condition that can hold still has to
+        against = lambda p, q: within(1, lambda: sp.simplify(p / q).is_negative)
+        never = [p for p in needs if p.is_negative or any(q != 0 and p != 0 and against(p, q) for q in needs)]
+        for broken, found in others:
+            if all(q in never for q in broken):
+                return story(*found, "=")
 
 
 def verdict_(a, b, rel, digits, given, where, equal):
