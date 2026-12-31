@@ -22,12 +22,13 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 SHEETS = Path(os.environ.get("SYCAMORE_DIR", ROOT / "sheets"))
 PORT = int(os.environ.get("SYCAMORE_PORT", "7431"))
+HOST = os.environ.get("SYCAMORE_HOST", "").strip().lower()      # the name under which a proxy on this computer passes the page on, such as tailscale serve
 LIMIT = float(os.environ.get("SYCAMORE_SECONDS", "20"))
 START = 120                                         # seconds for SymPy to start, on a slow or busy computer
 MEMORY_KB = 2_000_000
 END = ".sycamore"                                   # a Jupyter notebook with an ending of its own, so that a double-click opens it in Sycamore
 TOKEN = secrets.token_urlsafe(24)
-VERSION = hashlib.sha256(b"".join((STATIC / f).read_bytes() for f in ("app.js", "typing.js", "index.html", "style.css"))).hexdigest()[:12]
+VERSION = hashlib.sha256(b"".join((STATIC / f).read_bytes() for f in ("app.js", "typing.js", "keypad.js", "index.html", "style.css"))).hexdigest()[:12]
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -260,6 +261,9 @@ def shared(notes):
     return out
 
 
+SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128                        # a page load opens many connections at once
@@ -286,7 +290,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(obj).encode())
 
     def allowed(self, api):
-        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        host = (self.headers.get("Host") or "").lower()
+        if not host or host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}", HOST):
             return False
         return not api or secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
 
@@ -329,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
                 nb = json.loads(p.read_text())
                 LIBRARY.touch(name)
                 return self.send({"name": name, "place": place(p), "cells": from_notebook(nb), "meta": nb.get("metadata", {}), "stamp": stamp(p)})
+            if self.path == "/api/stamp":           # has the file changed since the page read it?
+                return self.send({"stamp": stamp(sheet_path(b["name"]))})
             if self.path == "/api/rename":
                 p, q = sheet_path(b["name"]), sheet_path(b["to"], new=True)
                 if p.parent != q.parent:
@@ -341,22 +348,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])
-                now = stamp(p)
-                if now != b.get("stamp", ""):
-                    return self.send({"conflict": True}, 409)
-                ready()
-                tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
-                if new := not p.exists():
-                    sheet_path(b["name"], new=True)
-                created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
-                try:
-                    tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
-                    os.replace(tmp, p)
-                finally:
-                    tmp.unlink(missing_ok=True)
-                if new:
-                    LIBRARY.touch(b["name"])
-                return self.send({"stamp": stamp(p)})
+                with SAVING:
+                    if conflict := stamp(p) != b.get("stamp", ""):
+                        reply = {"conflict": True}
+                    else:
+                        ready()
+                        tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
+                        if new := not p.exists():
+                            sheet_path(b["name"], new=True)
+                        created = datetime.fromtimestamp(time.time() if new else LIBRARY.about(p)[0]).astimezone().isoformat(timespec="seconds")
+                        try:
+                            tmp.write_text(json.dumps(to_notebook(b["cells"], b.get("results", {}), b.get("meta"), created), indent=1, ensure_ascii=False))
+                            os.replace(tmp, p)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        if new:
+                            LIBRARY.touch(b["name"])
+                        reply = {"stamp": stamp(p)}
+                return self.send(reply, 409 if conflict else 200)
             if self.path == "/api/eval":
                 def emit(*rs):
                     if not begun:                   # not before the sheet has been read, so that an error can still be reported

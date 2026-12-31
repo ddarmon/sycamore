@@ -95,8 +95,9 @@ extension App {
         let half = await get(l(0)); ok("a fraction as it is typed", ["\"\\\\frac{1}{2}+x\"", "\"\\\\frac12+x\""].contains(half), half)
         ok("and its value", await until("sheet.view.get(sheet.cells[0].id).res?.parts?.[0]?.tex?.length > 0"), await get("sheet.view.get(sheet.cells[0].id).res"))
         await key("b", 11, .command); await type("w"); await type("^T "); await key("b", 11, .command); await type("x")
+        _ = await until(l(1) + ".includes('mathbf{x')")      // a slow computer shows the letters later
         ok("Command B makes the next letter bold", await get(l(1)).contains("mathbf{w"), await get(l(1))); ok("and only that one", await get("sheet.cells.length === 2") == "true")
-        let before = await get(l(1)); await type("+a"); let typed = await get(l(1)); await key("z", 6, .command); let undone = await get(l(1))
+        let before = await get(l(1)); await type("+a"); _ = await until(l(1) + ".endsWith('+a')"); let typed = await get(l(1)); await key("z", 6, .command); _ = await until("!" + l(1) + ".endsWith('+a')"); let undone = await get(l(1))
         ok("Command Z undoes", typed != before && undone != typed, undone)
         let clips = board.changeCount; await key("a", 0, .command); await key("c", 8, .command); for _ in 0..<100 where board.changeCount == clips { try? await Task.sleep(nanoseconds: 100_000_000) }
         await key("\r", 36); _ = await until("sheet.cells.length > 2"); await key("v", 9, .command)

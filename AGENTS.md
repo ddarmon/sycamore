@@ -9,7 +9,7 @@ For coding agents, and for anyone else who changes the code. Read [README.md](RE
 3. **Never test on real sheets.** `sheets/` can be a link to someone's own work. Set `SYCAMORE_DIR` to a temporary folder and `SYCAMORE_PORT` to a free port. The scripts in `tests/` do this themselves.
 4. **Work in a copy.** A running Sycamore serves `static/` straight from its folder, so an edit there reaches an open page at once. Change a clone, and bring the result over when the tests pass.
 5. **Old sheets must keep opening,** with the same results. A sheet stays an ordinary Jupyter notebook, and Sycamore never runs the code stored in one.
-6. **Everything stays on this computer.** The server listens on 127.0.0.1 only and needs its token, and the page loads nothing from the network.
+6. **Everything stays on this computer, unless its owner says otherwise.** The server listens on 127.0.0.1 only and needs its token, and the page loads nothing from the network. The one way in from outside is a proxy on this computer under the one name in `SYCAMORE_HOST`, which is not set by default. Never listen on another address, and never accept every name.
 7. **Keep personal things out:** no sheets, no paths from your own computer.
 
 ## What to run

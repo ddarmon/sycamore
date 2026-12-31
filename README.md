@@ -59,9 +59,25 @@ typed math -> LaTeX -> syntax tree -> SymPy code -> result
 - `sycamore/runtime.py`: the mathematics that SymPy lacks or gets wrong: sums over numbers x_i and vectors **x**_i, vectors and matrices with letters as sizes, expected values, and the verdicts. A copy goes into each notebook's first cell.
 - `sycamore/substitution.py`: writes a line again with the numbers plugged in. It works on copies, so it cannot change a result.
 - `sycamore/server.py`: listens on 127.0.0.1 only, and needs the token that it puts in the page.
+- `static/keypad.js`: the keys for math on a phone. They send the same events as a real keyboard.
 - `sycamore/worker.py`: runs the code in a separate process, which is stopped after 20 seconds on one line (`SYCAMORE_SECONDS`).
 
-`SYCAMORE_DIR` changes the folder for sheets, and `SYCAMORE_PORT` the port.
+`SYCAMORE_DIR` changes the folder for sheets, `SYCAMORE_PORT` the port, and `SYCAMORE_HOST` allows one more address (see below).
+
+## Use it on a phone
+
+The page also works on a phone, with its own keys for math. Sycamore still runs on your computer, which must be on, and the phone reaches it through a private network such as [Tailscale](https://tailscale.com):
+
+```sh
+tailscale serve --bg --https=8451 http://127.0.0.1:7431
+SYCAMORE_HOST=<your computer>.<your tailnet>.ts.net:8451 uv run --no-dev --frozen python -m sycamore
+```
+
+The port 8451 is only an example. Use any that is free, and the same one in both lines. If Sycamore.app is open, quit it first, because its server uses port 7431 and does not know the address for the phone. Once the command runs, you can open the app again: it uses the server that is there.
+
+Then open `https://<your computer>.<your tailnet>.ts.net:8451` on the phone. Everyone who can open it can read, change, and create sheets, also `.sycamore` files outside the folder for sheets that your account can use, so never put it on the public internet (no `tailscale funnel`). There is no password. If the same sheets are also open on another computer, through a synchronized folder, a page looks for a newer version when you come back to it, and a save that would overwrite one goes to a copy.
+
+It works on one iPhone and in the simulator of an iPhone with iOS 27. Nobody has tried it on Android, or with a proxy other than Tailscale.
 
 ## Test it
 

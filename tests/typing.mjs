@@ -1,5 +1,7 @@
 // What naturally typed lines turn into, with no arrow keys. Usage: node typing.mjs <playwright dir> <url> [pattern, or a part such as 2/3]
+// With KEYPAD=1 in front, the keys are those of the keypad for phones, tapped one by one.
 import {launch, cmd, patience} from './engine.mjs';
+import {tapper, phone} from './keypad.mjs';
 const [,, dir, url, only] = process.argv, part = only?.match(/^(\d)\/(\d)$/);      // 2/3 is the second of three parts
 // left: the keys. right: the formula. \left, \right, thin spaces, and braces around one symbol do not matter
 const all = String.raw`
@@ -491,14 +493,16 @@ partial l/partial sigma^2 => \frac{\partial l}{\partial\sigma^2}
 const drop = new Set(['\\left', '\\right', '\\,', '\\Bigr', '\\mathrm']), rename = {'\\lbrack': '[', '\\rbrack': ']', '\\ast': '*', '\\ge': '\\geq', '\\le': '\\leq', '\\lvert': '|', '\\rvert': '|', '\\lbrace': '\\{', '\\rbrace': '\\}'};
 const letterwise = s => { for (let i; (i = s.search(/\\(mathbf|boldsymbol|bm)\{/)) >= 0;) { let j = s.indexOf('{', i), k = j, d = 0; do d += s[k] === '{' ? 1 : s[k] === '}' ? -1 : 0; while (d && ++k); s = s.slice(0, i) + s.slice(j + 1, k).replace(/\\[a-zA-Z]+|[a-zA-Z]/g, (x, at, all) => /[\^_]\{?$/.test(all.slice(0, at)) ? x : x[0] === '\\' && x !== '\\mu' ? x : `\\B${x.replace('\\', '')}${/^[a-z]/i.test(all[at + x.length] ?? '') ? ' ' : ''}`) + s.slice(k + 1); } return s; };      // MathLive writes bold W next to bold x as one bold Wx
 const plain = s => { let t = (letterwise(s.replace(/\\operatorname\{\\mathrm\{([^}]*)\}\}/g, '\\operatorname{$1}').replace(/\\mathrm\{(\w\w+)\}/g, '$1')).match(/\\[a-zA-Z]+|\\.|\S/g) || []).filter(x => !drop.has(x)).map(x => rename[x] ?? x), n; do { n = t.length; t = t.flatMap((x, i) => x === '{' && t[i + 2] === '}' || x === '}' && t[i - 2] === '{' ? [] : [x]); } while (t.length < n); return t.join(' '); };
-const b = await launch(dir), p = await b.newPage({viewport: {width: 1300, height: 900}}), errs = [];
+const b = await launch(dir), keypad = !!process.env.KEYPAD, p = await b.newPage(keypad ? phone : {viewport: {width: 1300, height: 900}}), errs = [];
 p.setDefaultTimeout(4000 * patience); p.on('pageerror', e => errs.push(e.message));
-await p.goto(url); await p.click('#new'); await p.waitForSelector('math-field'); const was = await p.evaluate(() => sheet.cells[0].id);
-await p.route('**/api/eval', r => r.fulfill({status: 200, body: ''})); await p.click('#new'); await p.waitForFunction(was => sheet.cells[0] && sheet.cells[0].id !== was && document.activeElement?.tagName === 'MATH-FIELD', was);        // only the typing is tested here
+await p.goto(url); await p.waitForFunction(() => window.sheet?.fresh); const tap = tapper(p), fresh = () => keypad ? p.evaluate(() => sheet.fresh()) : p.click('#new'); await fresh(); await p.waitForFunction(() => document.activeElement?.tagName === 'MATH-FIELD');      // the cursor is placed a moment after the sheet opens, and that must not happen while the next one is typed in
+const was = await p.evaluate(() => sheet.cells[0].id);
+await p.route('**/api/eval', r => r.fulfill({status: 200, body: ''})); await fresh(); await p.waitForFunction(was => sheet.cells[0] && sheet.cells[0].id !== was && document.activeElement?.tagName === 'MATH-FIELD', was);        // only the typing is tested here
 let bad = 0;
 for (const [keys, want] of lines) {
-  for (const ch of keys) await (ch === '⌘' ? p.keyboard.press(cmd + '+b') : p.keyboard.type(ch));      // ⌘ is ⌘B
-  await p.keyboard.press('Enter');
+  if (keypad) { await tap(keys); await tap('\n'); }
+  else for (const ch of keys) await (ch === '⌘' ? p.keyboard.press(cmd + '+b') : p.keyboard.type(ch));      // ⌘ is ⌘B
+  if (!keypad) await p.keyboard.press('Enter');
   const got = await p.evaluate(() => { const c = sheet.cells.filter(c => c.type === 'math').at(-2); return c && sheet.view.get(c.id).field.value; });
   if (want === '*' ? /placeholder/.test(got) : plain(got) !== plain(want)) { bad++; console.log(`FAIL ${keys}\n     got  ${got}\n     want ${want}`); } else if (want === '*') console.log(`note ${keys}  gives  ${got}`);
 }
