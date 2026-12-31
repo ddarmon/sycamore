@@ -9,11 +9,14 @@ const $ = s => document.querySelector(s);
 if (!CSS.supports('field-sizing', 'content')) $('#name').style.width = '300px';
 let token = $('meta[name=token]').content;
 const tab = String(Math.random()).slice(2);
+// How long to wait for an answer, except for results. A request over a bad connection can otherwise wait forever, and saves go one at a time. Long enough to send a sheet from a slow phone.
+const LIMIT = 60000, noAnswer = e => e instanceof TypeError || /^(Timeout|Abort)Error$/.test(e.name);
 async function api(path, body, again = true) {
-  const r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'X-Token': token}, body: body && JSON.stringify(body)});
+  const r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'X-Token': token}, body: body && JSON.stringify(body), ...path !== '/api/eval' && {signal: AbortSignal.timeout(LIMIT)}});
+  if (!r.ok && !r.headers.get('X-Version')) throw TypeError('This answer is not from Sycamore.');      // a proxy says that it cannot reach it
   if (r.headers.get('X-Version') !== $('meta[name=version]').content) $('#update').hidden = false;
   if (r.status !== 403 || !again) return r;
-  token = (await (await fetch('/')).text()).match(/name="token" content="([^"]+)"/)[1];   // the server was restarted
+  token = (await (await fetch('/', {signal: AbortSignal.timeout(LIMIT)})).text()).match(/name="token" content="([^"]+)"/)[1];   // the server was restarted
   return api(path, body, false);
 }
 // A result that is too wide continues on the next line, split at a + or - or = that is not inside anything.
@@ -785,35 +788,38 @@ let waiting = false;
 async function again() {
   if (waiting) return;
   waiting = true;
-  do await new Promise(r => setTimeout(r, 1000)); while (!await fetch('/').then(() => true, () => false));      // one question at a time: on a slow computer an answer can take longer than a second
+  do await new Promise(r => setTimeout(r, 1000)); while (!await fetch('/', {signal: AbortSignal.timeout(LIMIT)}).then(r => r.ok, () => false));      // one question at a time: on a slow computer an answer can take longer than a second
   waiting = false;
   if (!name) return refresh();
   evaluate(); if (dirty) save();
 }
 
 function changed(how) { shape(); record(how); dirty = touched = true; clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
-let saving = Promise.resolve(true), writes = 0;      // writes: counts the saves that had something to write, and the new names
+let saving = Promise.resolve(true), unsure = [], writes = 0;      // writes: counts the saves that had something to write, and the new names. unsure: the saves without an answer, which can be on disk all the same
 const save = () => (saving = saving.then(write, write));      // one at a time. Resolves to false when work is not on disk
 let visit = 0;                                      // counts the sheets that were opened. An answer about an earlier one must not change the one on the page
 async function write() {
   sync();
   if (!dirty || !name) return !dirty;
   dirty = false; writes++;
-  const mine = visit, sent = {name, cells, meta, stamp: stampNow};
+  const mine = visit, id = uid(), sent = {name, cells, meta, stamp: stampNow, id, after: unsure}, slow = setTimeout(() => { if (mine === visit) say('Not saved yet: waiting for the server.'); }, 3000);
   const results = Object.fromEntries([...view].filter(([, v]) => v.res).map(([k, v]) => [k, v.res.parts.filter(p => (p.tex || p.plot) && !hidden(p) && !secret(p)).map(p => p.plot ? {svg: p.plot.svg} : (p.name ? p.name + ' = ' : '') + p.tex)]));
   try {
     const r = await api('/api/save', {...sent, results}), j = await r.json();
     if (r.status === 409) {
       const copy = `${within(sent.name)}${short(sent.name).slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`;
       if (mine !== visit) { await api('/api/save', {...sent, results, name: copy, stamp: ''}); return true; }
-      name = copy; stampNow = ''; showName(); stay(); dirty = true;
+      name = copy; stampNow = ''; unsure = []; showName(); stay(); dirty = true;
       say('The file changed somewhere else, so this version is now saved as a copy.'); return write();
     }
     if (!r.ok) throw Error(j.error);
     if (mine !== visit) return true;
-    stampNow = j.stamp; if (!$('#status').textContent.includes('copy')) say('Saved'); list();
+    unsure = []; stampNow = j.stamp; if (!$('#status').textContent.includes('copy')) say('Saved'); list();
     return true;
-  } catch (e) { dirty = true; say('Not saved: ' + (e instanceof TypeError ? 'the server is not running.' : e.message)); if (e instanceof TypeError) again(); return false; }
+  } catch (e) {
+    const silent = noAnswer(e); dirty = true; if (silent && mine === visit) unsure = [...unsure, id];
+    say('Not saved: ' + (e.name === 'TimeoutError' ? 'the server does not answer.' : silent ? 'the server is not running.' : e.message)); if (silent) again(); return false;
+  } finally { clearTimeout(slow); }
 }
 async function leave() {                             // true when everything is saved, 'lose' when the changes may be lost, false to stay
   for (;;) { if (!await save()) return confirm(`${$('#status').textContent}\n\nLeave this sheet and lose the unsaved changes?`) && 'lose'; sync(); if (!dirty) return true; }      // keys can come while it is being saved
@@ -851,7 +857,7 @@ async function list() {
   return sheets;
 }
 function load(cs, n, st, m = {}, place = '') {
-  visit++; touched = false; meta = m; name = n; stampNow = st; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
+  visit++; touched = false; meta = m; name = n; stampNow = st; unsure = []; where = place; showName(); location.hash = encodeURIComponent(n); document.body.dataset.page = 'sheet'; say(''); scrollTo(0, 0);
   showPractice();
   cells = cs.length ? cs : [{id: uid(), type: 'math', latex: ''}];
   view.clear(); $('#sheet').replaceChildren(...cells.map(build)); dirty = false; shape();
@@ -862,7 +868,8 @@ function load(cs, n, st, m = {}, place = '') {
 async function open(n) {
   const left = await leave();
   if (!left) return stay();
-  const r = await api('/api/open', {name: n}), j = await r.json();
+  let r, j;
+  try { r = await api('/api/open', {name: n}); j = await r.json(); } catch { name ? stay() : history.replaceState(null, '', '/'); again(); return say('Not opened: the Sycamore server does not answer.'); }
   if (r.ok) {
     if (j.name === name && j.stamp === stampNow) return stay();                     // it is open already
     if (j.name !== n && decodeURIComponent(location.hash.slice(1)) === n) history.replaceState(null, '', '#' + encodeURIComponent(j.name));      // it was opened by its path: Back must not lead there

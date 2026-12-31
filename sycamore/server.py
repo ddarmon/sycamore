@@ -262,6 +262,7 @@ def shared(notes):
 
 
 SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
+SAVED = {}                                         # the last saves, by the id that the page gave them, with the stamp of what they wrote
 
 
 class Server(ThreadingHTTPServer):
@@ -349,7 +350,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/save":
                 p = sheet_path(b["name"])
                 with SAVING:
-                    if conflict := stamp(p) != b.get("stamp", ""):
+                    # What is there can also be from a save of this page whose answer got lost
+                    if conflict := (now := stamp(p)) != b.get("stamp", "") and now not in [SAVED.get(x) for x in b.get("after", [])]:
                         reply = {"conflict": True}
                     else:
                         ready()
@@ -365,6 +367,10 @@ class Handler(BaseHTTPRequestHandler):
                         if new:
                             LIBRARY.touch(b["name"])
                         reply = {"stamp": stamp(p)}
+                        if b.get("id"):
+                            SAVED[b["id"]] = reply["stamp"]
+                            while len(SAVED) > 1000:
+                                del SAVED[next(iter(SAVED))]
                 return self.send(reply, 409 if conflict else 200)
             if self.path == "/api/eval":
                 def emit(*rs):
