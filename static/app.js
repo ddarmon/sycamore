@@ -892,7 +892,7 @@ async function library() {
 async function refresh() {
   try { const j = await (await api('/api/sheets')).json(); items = j.items ?? []; if (j.error) { $('#library table').hidden = $('#none').hidden = true; return say(j.error); } } catch { again(); return say('The Sycamore server is not running.'); }
   if (/not running/.test($('#status').textContent)) say('');
-  if (!name) rows();
+  if (!name) { rows(); look(); }
 }
 function when(s) {
   if (!s) return '';
@@ -934,6 +934,16 @@ async function deleteRow(n) {
     gone.push({name: n, kept: j.kept, opened}); showGone(); say(j.kept ? `Deleted ${short(n)}` : `Removed ${short(n)} from this list`); pickRow(next);
   } finally { deleting = false; lastGone = performance.now(); }
 }
+async function duplicateRow(n) {
+  if (renaming || deleting) return;
+  deleting = true;
+  try {
+    const mine = visit; let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
+    if (mine !== visit) return;
+    await refresh(); if (mine !== visit) return;
+    say(`The copy is called ${short(j.name)}`); pickRow(j.name);
+  } finally { deleting = false; lastGone = performance.now(); }
+}
 async function undelete() {
   if (!gone.length || deleting) return;
   deleting = true;
@@ -947,28 +957,30 @@ async function undelete() {
 }
 $('#undelete').onclick = undelete;
 const pickRow = n => [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n)?.focus({preventScroll: true});
+let found = {q: '', at: {}}, looking = Promise.resolve(), pause;
 function rows() {
   if (renaming) return;
   const q = $('#find').value.trim().toLowerCase(), {by, down} = order, names = new Intl.Collator('en', {numeric: true, sensitivity: 'base'}).compare;
-  const hits = items.filter(x => q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
+  const inside = found.q === q ? found.at : {}, hits = items.filter(x => inside[x.name] || q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
   hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(short(a.name), short(b.name)) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(short(a.name), short(b.name)));      // never opened: at the end, the latest first
   const had = document.activeElement?.dataset?.name;
   $('#library tbody').replaceChildren(...hits.map(x => {
-    const tr = document.createElement('tr'), about = x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
-    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<div class="about">${about}</div><span class="acts"><button class="rename" title="F2">Rename</button><button class="delete" title="${x.name[0] === '/' ? 'Command+Delete: take it off this list. The file stays where it is' : 'Command+Delete: move it to the folder Deleted, next to your sheets'}">${x.name[0] === '/' ? 'Remove' : 'Delete'}</button></span></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
-    tr.querySelector('.rename').onclick = () => renameRow(x.name); tr.querySelector('.delete').onclick = () => { if (performance.now() - lastGone > 600) deleteRow(x.name); };      // not the second half of a double click, which would hit the next row
+    const tr = document.createElement('tr'), at = inside[x.name], about = at?.type === 'math' ? tex(strip(at.text), true) : at?.type ? prose(at.text) : x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
+    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<div class="about">${about}</div><span class="acts"><button class="rename" title="F2">Rename</button><button class="duplicate" title="Command+D">Duplicate</button><button class="delete" title="${x.name[0] === '/' ? 'Command+Delete: take it off this list. The file stays where it is' : 'Command+Delete: move it to the folder Deleted, next to your sheets'}">${x.name[0] === '/' ? 'Remove' : 'Delete'}</button></span></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
+    tr.querySelector('.rename').onclick = () => renameRow(x.name); tr.querySelector('.duplicate').onclick = () => duplicateRow(x.name); tr.querySelector('.delete').onclick = () => { if (performance.now() - lastGone > 600) deleteRow(x.name); };      // not the second half of a double click, which would hit the next row
     tr.onclick = e => { if (!e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
     return tr;
   }));
   if (had) pickRow(had);
   for (const th of document.querySelectorAll('#library th')) th.ariaSort = th.dataset.by === by ? (down ? 'descending' : 'ascending') : 'none';
   $('#library table').hidden = !hits.length; $('#none').hidden = !!hits.length;
-  $('#none').textContent = items.length ? 'No sheet has that in its name or its first words.' : 'There are no sheets yet. New sheet starts one.';
+  $('#none').textContent = items.length ? found.q === q ? 'No sheet has that in its name, its text, or its math.' : 'Looking inside the sheets…' : 'There are no sheets yet. New sheet starts one.';
 }
 function libraryKey(e) {
   if (withCommand(e) && !$('#keys').open && !renaming && document.activeElement !== $('#find')) {
     const n = document.activeElement?.dataset?.name;
     if (e.key === 'Backspace' && n) { e.preventDefault(); return e.repeat || deleteRow(n); }
+    if (e.key === 'd' && n) { e.preventDefault(); return e.repeat || duplicateRow(n); }
     if (e.key === 'z' && !e.shiftKey && gone.length) { e.preventDefault(); return e.repeat || undelete(); }
   }
   if ($('#keys').open || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -977,12 +989,21 @@ function libraryKey(e) {
   if (e.key === 'ArrowDown' || e.key === 'j' && !finding) go(Math.min(at + 1, links.length - 1));
   else if (e.key === 'ArrowUp' || e.key === 'k' && !finding) go(at - 1);
   else if (e.key === 'F2' && links[at]) { e.preventDefault(); renameRow(links[at].dataset.name); }
-  else if (finding && e.key === 'Enter') links[0]?.click();
+  else if (finding && e.key === 'Enter') { const mine = visit, first = () => document.querySelector('#library tbody a'); links[0] ? links[0].click() : looking.then(() => mine === visit && document.activeElement === $('#find') && first()?.click()); }
   else if (finding && e.key === 'Escape') { $('#find').value = ''; rows(); go(0); }
   else if (!finding && (e.key === 'f' || e.key === '/')) { e.preventDefault(); $('#find').select(); }
   else if (!finding && e.key === 'h') $('#keys').showModal();
 }
-$('#find').oninput = rows;
+// Names and first words are found at once. The server looks through the rest.
+function look() {
+  const q = $('#find').value.trim().toLowerCase(); clearTimeout(pause); if (!q) return;
+  looking = new Promise(done => { pause = setTimeout(async () => {
+    let at = {}; try { const r = await api('/api/find', {q}); if (r.ok) at = (await r.json()).found; } catch {}      // refresh says when the server is not running
+    if (!name && $('#find').value.trim().toLowerCase() === q) { found = {q, at}; rows(); }
+    done();
+  }, 120); });
+}
+$('#find').oninput = () => { rows(); look(); };
 for (const th of document.querySelectorAll('#library th')) th.onclick = () => { const by = th.dataset.by; order = {by, down: order.by === by ? !order.down : by !== 'name'}; sessionStorage.order = JSON.stringify(order); rows(); };
 $('#home').onclick = e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); library(); };
 addEventListener('hashchange', () => { const want = decodeURIComponent(location.hash.slice(1)); if (want !== name) want ? open(want) : library(); });
