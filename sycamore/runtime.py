@@ -3168,12 +3168,12 @@ def wraps(e, x):
 
 
 def new_cuts(body, x, lo, hi, out):
-    """Does integration bring in a root or a logarithm that can change its branch on the way? ln(1 + z) cannot, and ln((1 + z)² + 1) can."""
+    """Does integration bring in a root or a logarithm that can change its branch on the way? ln(1 + z) cannot. ln((1 + z)² + 1) can, and so can ln(10 + e^z)."""
     old = {q.args[0].xreplace({x: v}) for q in cuts_of(body) for v in (lo, hi)}
     for q in cuts_of(out):
         u = q.args[0]
         rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True) if u.free_symbols else (u, sp.Integer(0))
-        if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
+        if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or terms.has(sp.Function) or any(p.exp.free_symbols for p in terms.atoms(sp.Pow)) or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
             return True
     return False
 

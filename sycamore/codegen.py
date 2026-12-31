@@ -505,7 +505,10 @@ class Gen:
         try:
             d = self.get(self.key(z))
             if self.key(z) in self.scope or d and d.kind == "value" or self.family(z) or self.numbers(z) and (self.parent(z) or self.row(z)):
-                code = f"ws.no_bar({code}, lambda: {self.g_sym(z).code})"
+                value = self.g_sym(z).code
+                a = self.auto.get(self.key(z)) or self.env.auto.get(self.key(z)) if self.family(z) else None
+                value = self.inline(a, [a.at]) if a else value       # not from the line that used u_2 first, which can have an error
+                code = f"ws.no_bar({code}, lambda: {value})"
                 self.maybe.update({p: c for p, c in self.deps.items() if p not in saved[3]})
         except MathError:                           # z has an error, which is no reason to refuse z̄
             self.syms = saved[2]
