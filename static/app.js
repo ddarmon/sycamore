@@ -885,7 +885,7 @@ const stay = () => { $('#open').value = ''; history.replaceState(null, '', '#' +
 let items = [], order = JSON.parse(sessionStorage.order ?? '{"by":"opened","down":true}');
 async function library() {
   if (name && !await leave()) return stay();
-  visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); endDrag(); forget(); renaming = false;
+  visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); endDrag(); forget(); renaming = false; gone = []; showGone();
   document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
   await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
 }
@@ -907,7 +907,7 @@ let renaming = false;
 function renameRow(n) {
   const a = [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n); if (!a || renaming) return;
   const td = a.parentElement, field = Object.assign(document.createElement('input'), {className: 'newname', value: short(n), spellcheck: false, autocomplete: 'off', ariaLabel: `New name for ${short(n)}`}), why = Object.assign(document.createElement('div'), {className: 'why', role: 'alert'});
-  renaming = true; a.replaceWith(field); td.querySelector('button').hidden = true; field.after(why); field.focus(); field.select();
+  renaming = true; a.replaceWith(field); td.querySelector('.acts').hidden = true; field.after(why); field.focus(); field.select();
   let busy = false;                                 // also true once it is over: taking the field away counts as leaving it
   const end = async (keep, left = false) => {
     if (busy) return;
@@ -920,6 +920,32 @@ function renameRow(n) {
   field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end(e.key === 'Enter'); } };
   field.onblur = () => { if (document.hasFocus()) end(true, true); };      // not when another app comes to the front
 }
+// A deleted sheet goes to the folder Deleted, so nothing is asked, and Undo brings back one after the other.
+let gone = [], deleting = false, lastGone = -Infinity;
+const showGone = () => { $('#undelete').hidden = !gone.length; };
+async function deleteRow(n) {
+  if (renaming || deleting) return;
+  deleting = true;
+  try {
+    const all = [...document.querySelectorAll('#library tbody a')].map(a => a.dataset.name), next = all[all.indexOf(n) + 1] ?? all.at(-2), mine = visit, opened = items.find(x => x.name === n)?.opened;
+    let j; try { const r = await api('/api/delete', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(e instanceof TypeError || /^(Timeout|Abort)Error$/.test(e.name) ? `No answer from the server. If ${short(n)} is no longer in this list, it ${n[0] === '/' ? 'was only taken off it' : 'is in the folder Deleted'}.` : e.message); }
+    if (mine !== visit) return;
+    await refresh(); if (mine !== visit) return;
+    gone.push({name: n, kept: j.kept, opened}); showGone(); say(j.kept ? `Deleted ${short(n)}` : `Removed ${short(n)} from this list`); pickRow(next);
+  } finally { deleting = false; lastGone = performance.now(); }
+}
+async function undelete() {
+  if (!gone.length || deleting) return;
+  deleting = true;
+  try {
+    const x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
+    if (!r) return say('Not undone: no answer from the server.');
+    gone = gone.filter(y => y !== x); showGone();      // also when it cannot come back, so that the ones before it can
+    if (!r.ok) { const {error} = await r.json(); return say(x.kept ? `${error.replace(/^\[Errno.*/, 'Not undone.')} The deleted one stays in the folder Deleted as ${x.kept}.` : error); }
+    await refresh(); say(`${short(x.name)} is back`); pickRow(x.name);
+  } finally { deleting = false; }
+}
+$('#undelete').onclick = undelete;
 const pickRow = n => [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n)?.focus({preventScroll: true});
 function rows() {
   if (renaming) return;
@@ -929,8 +955,8 @@ function rows() {
   const had = document.activeElement?.dataset?.name;
   $('#library tbody').replaceChildren(...hits.map(x => {
     const tr = document.createElement('tr'), about = x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
-    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<button class="rename" title="F2">Rename</button><div class="about">${about}</div></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
-    tr.querySelector('button').onclick = () => renameRow(x.name);
+    tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<div class="about">${about}</div><span class="acts"><button class="rename" title="F2">Rename</button><button class="delete" title="${x.name[0] === '/' ? 'Command+Delete: take it off this list. The file stays where it is' : 'Command+Delete: move it to the folder Deleted, next to your sheets'}">${x.name[0] === '/' ? 'Remove' : 'Delete'}</button></span></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
+    tr.querySelector('.rename').onclick = () => renameRow(x.name); tr.querySelector('.delete').onclick = () => { if (performance.now() - lastGone > 600) deleteRow(x.name); };      // not the second half of a double click, which would hit the next row
     tr.onclick = e => { if (!e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
     return tr;
   }));
@@ -940,6 +966,11 @@ function rows() {
   $('#none').textContent = items.length ? 'No sheet has that in its name or its first words.' : 'There are no sheets yet. New sheet starts one.';
 }
 function libraryKey(e) {
+  if (withCommand(e) && !$('#keys').open && !renaming && document.activeElement !== $('#find')) {
+    const n = document.activeElement?.dataset?.name;
+    if (e.key === 'Backspace' && n) { e.preventDefault(); return e.repeat || deleteRow(n); }
+    if (e.key === 'z' && !e.shiftKey && gone.length) { e.preventDefault(); return e.repeat || undelete(); }
+  }
   if ($('#keys').open || e.metaKey || e.ctrlKey || e.altKey) return;
   const links = [...document.querySelectorAll('#library tbody a')], at = links.indexOf(document.activeElement), finding = document.activeElement === $('#find');
   const go = i => { e.preventDefault(); links[i] ? (links[i].focus(), links[i].closest('tr').scrollIntoView({block: 'nearest'})) : i < 0 && $('#find').focus(); };

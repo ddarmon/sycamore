@@ -212,16 +212,27 @@ class Library:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return {}
 
-    def touch(self, name, was=None):
-        """name is open now, or it is the new name of was."""
+    def touch(self, name, was=None, when=None):
+        """name is open now or was opened then, or it is the new name of was."""
         try:
             with self.lock:
                 got = self.opened()
-                got[name] = got.pop(was, None) or time.time() if was else time.time()
+                got[name] = when or (got.pop(was, None) if was else None) or time.time()
                 tmp = SHEETS / ".sycamore.tmp"
                 tmp.write_text(json.dumps({"opened": {k: v for k, v in got.items() if (SHEETS / f"{k}{END}").exists()}}, indent=1, ensure_ascii=False))
                 os.replace(tmp, SHEETS / ".sycamore.json")
         except OSError:                             # no reason to refuse the sheet
+            pass
+
+    def forget(self, name):
+        try:
+            with self.lock:
+                got = self.opened()
+                if got.pop(name, None) is not None:
+                    tmp = SHEETS / ".sycamore.tmp"
+                    tmp.write_text(json.dumps({"opened": got}, indent=1, ensure_ascii=False))
+                    os.replace(tmp, SHEETS / ".sycamore.json")
+        except OSError:                             # the sheet has been moved all the same
             pass
 
     def items(self):
@@ -261,6 +272,7 @@ def shared(notes):
     return out
 
 
+DELETED = SHEETS / "Deleted"                        # deleted sheets are only moved here, so that they can come back
 SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
 SAVED = {}                                         # the last saves, by the id that the page gave them, with the stamp of what they wrote. None: the page has given that one up, and it must not be done if it still arrives
 
@@ -341,11 +353,41 @@ class Handler(BaseHTTPRequestHandler):
                 p, q = sheet_path(b["name"]), sheet_path(b["to"], new=True)
                 if p.parent != q.parent:
                     raise ValueError("A new name cannot move a sheet to another folder.")
-                if q.exists() and not (p.exists() and p.samefile(q)):
-                    raise ValueError(f"There is already a sheet called {q.stem}.")
-                if p.exists():
-                    os.rename(p, q)
-                    LIBRARY.touch(b["to"], b["name"])
+                with SAVING:
+                    if q.exists() and not (p.exists() and p.samefile(q)):
+                        raise ValueError(f"There is already a sheet called {q.stem}.")
+                    if p.exists():
+                        os.rename(p, q)
+                        LIBRARY.touch(b["to"], b["name"])
+                return self.send({"ok": True})
+            if self.path == "/api/delete":
+                name, kept = b["name"], ""
+                with SAVING:
+                    p = sheet_path(name)
+                    if name[0] != "/":              # otherwise its file is not in our folder, and only the list forgets it
+                        if not p.exists():
+                            raise ValueError(f"There is no sheet called {name}.")
+                        DELETED.mkdir(exist_ok=True)
+                        kept, k = name, 2
+                        while (DELETED / f"{kept}{END}").exists():
+                            kept, k = f"{name} {k}", k + 1
+                        os.rename(p, DELETED / f"{kept}{END}")
+                    LIBRARY.forget(name)
+                return self.send({"kept": kept})
+            if self.path == "/api/restore":
+                name, kept = b["name"], b["kept"]
+                with SAVING:
+                    if name[:1] == "/":
+                        p = sheet_path(name)
+                    else:
+                        if any(not n or n[0] == "." or "/" in n or "\0" in n for n in (name, kept)):
+                            raise ValueError("That is not the name of a deleted sheet.")
+                        p, q = SHEETS / f"{name}{END}", DELETED / f"{kept}{END}"
+                        if p.exists():
+                            raise ValueError(f"There is already a sheet called {name}.")
+                        os.rename(q, p)
+                    if (when := b.get("opened")) and isinstance(when, (int, float)) and 0 < when < 1e11:
+                        LIBRARY.touch(name, when=when)
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])

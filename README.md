@@ -30,7 +30,7 @@ It has been tried on two Macs, both with Apple silicon and macOS 27. The tests a
 
 The app starts the server if it is not running, shows it in a window of its own, saves when you quit, and stops the server it started.
 
-The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. Rename in a row (or `F2`) gives a sheet a new name. On the page of a sheet, click its name or press `F2`.
+The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. Rename in a row (or `F2`) gives a sheet a new name. On the page of a sheet, click its name or press `F2`. Delete in a row (or `Command`+`Delete`) moves a sheet to the folder `Deleted` inside `sheets/`, and Undo brings it back. Sycamore never empties that folder: do that yourself. To bring back an older one, move its file back to `sheets/`. A sheet that you opened from another folder has Remove instead, which only takes it off the list.
 
 **Numbers plugged in**, at the right end of the toolbar (or `Esc`, then `N`), shows each formula once more with the numbers in place of the names, before it is worked out: `M₁ = 0.9·0 + (1 − 0.9)·1 = 1/10`.
 
@@ -75,7 +75,7 @@ SYCAMORE_HOST=<your computer>.<your tailnet>.ts.net:8451 uv run --no-dev --froze
 
 The port 8451 is only an example. Use any that is free, and the same one in both lines. If Sycamore.app is open, quit it first, because its server uses port 7431 and does not know the address for the phone. Once the command runs, you can open the app again: it uses the server that is there.
 
-Then open `https://<your computer>.<your tailnet>.ts.net:8451` on the phone. Everyone who can open it can read, change, and create sheets, also `.sycamore` files outside the folder for sheets that your account can use, so never put it on the public internet (no `tailscale funnel`). There is no password. If the same sheets are also open on another computer, through a synchronized folder, a page looks for a newer version when you come back to it, and a save that would overwrite one goes to a copy.
+Then open `https://<your computer>.<your tailnet>.ts.net:8451` on the phone. Everyone who can open it can read, change, create, and delete sheets, also `.sycamore` files outside the folder for sheets that your account can use, so never put it on the public internet (no `tailscale funnel`). There is no password. If the same sheets are also open on another computer, through a synchronized folder, a page looks for a newer version when you come back to it, and a save that would overwrite one goes to a copy.
 
 It works on one iPhone and in the simulator of an iPhone with iOS 27. Nobody has tried it on Android, or with a proxy other than Tailscale.
 
