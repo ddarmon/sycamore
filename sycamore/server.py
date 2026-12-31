@@ -224,6 +224,14 @@ class Library:
         except OSError:                             # no reason to refuse the sheet
             pass
 
+    def forget(self, name):
+        with self.lock:
+            got = self.opened()
+            if got.pop(name, None) is not None:
+                tmp = SHEETS / ".sycamore.tmp"
+                tmp.write_text(json.dumps({"opened": got}, indent=1, ensure_ascii=False))
+                os.replace(tmp, SHEETS / ".sycamore.json")
+
     def items(self):
         ready()
         opened, out = self.opened(), []
@@ -261,6 +269,7 @@ def shared(notes):
     return out
 
 
+DELETED = SHEETS / "Deleted"                        # deleted sheets are only moved here, so that they can come back
 SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
 SAVED = {}                                         # the last saves, by the id that the page gave them, with the stamp of what they wrote
 
@@ -346,6 +355,34 @@ class Handler(BaseHTTPRequestHandler):
                 if p.exists():
                     os.rename(p, q)
                     LIBRARY.touch(b["to"], b["name"])
+                return self.send({"ok": True})
+            if self.path == "/api/delete":
+                name, kept = b["name"], ""
+                with SAVING:
+                    p = sheet_path(name)
+                    if name[0] != "/":              # otherwise its file is not in our folder, and only the list forgets it
+                        if not p.exists():
+                            raise ValueError(f"There is no sheet called {name}.")
+                        DELETED.mkdir(exist_ok=True)
+                        kept, k = name, 2
+                        while (DELETED / f"{kept}{END}").exists():
+                            kept, k = f"{name} {k}", k + 1
+                        os.rename(p, DELETED / f"{kept}{END}")
+                    LIBRARY.forget(name)
+                return self.send({"kept": kept})
+            if self.path == "/api/restore":
+                name, kept = b["name"], b["kept"]
+                with SAVING:
+                    if name[:1] == "/":
+                        p = sheet_path(name)
+                    else:
+                        if any(not n or n[0] == "." or "/" in n or "\0" in n for n in (name, kept)):
+                            raise ValueError("That is not the name of a deleted sheet.")
+                        p, q = SHEETS / f"{name}{END}", DELETED / f"{kept}{END}"
+                        if p.exists():
+                            raise ValueError(f"There is already a sheet called {name}.")
+                        os.rename(q, p)
+                    LIBRARY.touch(name)
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])

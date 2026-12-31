@@ -30,7 +30,7 @@ It has been tried on two Macs, both with Apple silicon and macOS 27. The tests a
 
 The app starts the server if it is not running, shows it in a window of its own, saves when you quit, and stops the server it started.
 
-The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. Rename in a row (or `F2`) gives a sheet a new name. On the page of a sheet, click its name or press `F2`.
+The first page lists all sheets, the one you opened last at the top. Click a heading to sort by when a sheet was last opened, modified, or created, or by name, and again to reverse it. Rename in a row (or `F2`) gives a sheet a new name. On the page of a sheet, click its name or press `F2`. Delete in a row (or `Command`+`Delete`) moves a sheet to the folder `Deleted` inside `sheets/`, and Undo brings it back. Sycamore never empties that folder: do that yourself. To bring back an older one, move its file back to `sheets/`. A sheet that you opened from another folder has Remove instead, which only takes it off the list.
 
 **Numbers plugged in**, at the right end of the toolbar (or `Esc`, then `N`), shows each formula once more with the numbers in place of the names, before it is worked out: `M₁ = 0.9·0 + (1 − 0.9)·1 = 1/10`.
 
