@@ -26,6 +26,9 @@ for q, want in (("lagrangian", "text"), ("LAGRANGIAN words", "text"), ("isn't", 
     check(f"find {q}", 0 if hit is None else hit.get("type"), want.rstrip("2") if want else want)
 t = time.time()
 check("formulas side by side", split("a $x$$y$ words $z$ and \\(w\\) $$v$$ $5"), ("a    words   and     $5", ["x", "y", "z", "w", "v"]))
+for q, tex, there in (("x≠0", r"x\ne0", True), ("x≠0", "x=0", False), ("x!=0", r"x\neq0", True), ("ℝ^d", r"\mathbb{R}^{d}", True), ("ℕ", r"x\ne0", False), ("x∉A", r"x\notin A", True), ("x∈A", r"x\notin A", False)):
+    check(f"find {q} in {tex}", find(words(q), "", searchable([{"type": "math", "latex": tex}])) is not None, there)
+check("find signs in text", [find(words(q), "", searchable([{"type": "text", "text": "where x ≠ 0 in ℝ^d"}])) is not None for q in ("!=", "RR^d", "≠")], [True] * 3)
 check("find eta, not in theta", find(words("eta"), "", searchable(more[2:])), None)
 for x in ("{" * 50000, "\\frac{1}{2}" * 10000, "\\frac" * 50000, "$" * 50001, "\\(" * 20000, "\\bar{" * 20000, "a$" * 50001, "a" + "\u0315\u0300" * 50000):
     typed(x), searchable([{"type": "text", "text": x}])

@@ -3,7 +3,7 @@ import re
 import unicodedata
 
 GREEK = dict(zip("αβγδεζηθικλμνξοπρστυφχψω", "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split()))
-SIGNS = str.maketrans({"≤": "<=", "≥": ">=", "≠": "!=", "∞": "inf", "→": "->", "·": "*", "×": "*", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "ς": "σ", "∂": "partial", "∇": "nabla", "∑": "sum", "∏": "prod", "∫": "int", "√": "sqrt", "∈": "in", "ℝ": "RR", "ℕ": "NN"})
+SIGNS = str.maketrans({"≤": "<=", "≥": ">=", "≠": "!=", "∞": "inf", "→": "->", "·": "*", "×": "*", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "ς": "σ", "∂": "partial", "∇": "nabla", "∑": "sum", "∏": "prod", "∫": "int", "√": "sqrt", "∈": "in", "∉": "notin", "ℝ": "RR", "ℕ": "NN"})
 SAME = {"leq": "<=", "le": "<=", "geq": ">=", "ge": ">=", "neq": "!=", "ne": "!=", "cdot": "*", "times": "*", "ast": "*", "to": "->", "rightarrow": "->", "infty": "inf", "coloneq": ":=", "coloneqq": ":=", "lbrack": "[", "rbrack": "]",
         "mid": "|", "vert": "|", "lvert": "|", "rvert": "|", "Vert": "||", "lVert": "||", "rVert": "||", "|": "||", "sim": "~", "differentialD": "d", "exponentialE": "e", "top": "t", "prime": "'", "doubleprime": "''",
         "varepsilon": "epsilon", "varphi": "phi"}
@@ -32,6 +32,7 @@ def split(text):
 
 def plain(s):
     """Small letters without accents, and Greek ones by their names."""
+    s = s.translate(SIGNS)                          # before, since it makes = of ≠, and after, for the other forms of these signs
     s = "".join(unicodedata.normalize("NFKD", s[i:i + 1000]) for i in range(0, len(s), 1000)).translate(SIGNS)      # in pieces: a long run of accents takes very long
     return "".join(GREEK.get(c, c) for c in "".join(c for c in s if not unicodedata.combining(c)).lower())
 

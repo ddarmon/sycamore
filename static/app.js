@@ -921,9 +921,10 @@ function renameRow(n) {
   field.onblur = () => { if (document.hasFocus()) end(true, true); };      // not when another app comes to the front
 }
 // After a change: the new list, also in a search, with the row chosen, unless someone has left the list or begun to type in the Find field
-async function relist(what, n, mine, typing = document.activeElement === $('#find')) {
+const inFind = () => document.activeElement === $('#find') ? $('#find').value : null;
+async function relist(what, n, mine, before = null) {      // before: what was in the Find field, if the change was made from there
   await refresh(); if (n) await looked(); if (mine !== visit) return;
-  say(what); if (n && (typing || document.activeElement !== $('#find'))) pickRow(n);
+  say(what); if (n && [null, before].includes(inFind())) pickRow(n);
 }
 // A deleted sheet goes to the folder Deleted, so nothing is asked, and Undo brings back one after the other.
 let gone = [], deleting = false, lastGone = -Infinity;
@@ -943,20 +944,20 @@ async function duplicateRow(n) {
   if (renaming || deleting || performance.now() - lastGone < 600) return;      // not twice, and not the next row
   deleting = true;
   try {
-    const mine = visit, typing = document.activeElement === $('#find'); let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
+    const mine = visit, before = inFind(); let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
     if (mine !== visit) return;
-    await relist(`The copy is called ${short(j.name)}`, j.name, mine, typing);
+    await relist(`The copy is called ${short(j.name)}`, j.name, mine, before);
   } finally { deleting = false; lastGone = performance.now(); }
 }
 async function undelete() {
   if (!gone.length || deleting) return;
   deleting = true;
   try {
-    const mine = visit, typing = document.activeElement === $('#find'), x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
+    const mine = visit, before = inFind(), x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
     if (!r) return say('Not undone: no answer from the server.');
     gone = gone.filter(y => y !== x); showGone();      // also when it cannot come back, so that the ones before it can
     if (!r.ok) { const {error} = await r.json(); return say(x.kept ? `${error.replace(/^\[Errno.*/, 'Not undone.')} The deleted one stays in the folder Deleted as ${x.kept}.` : error); }
-    await relist(`${short(x.name)} is back`, x.name, mine, typing);
+    await relist(`${short(x.name)} is back`, x.name, mine, before);
   } finally { deleting = false; }
 }
 $('#undelete').onclick = undelete;
