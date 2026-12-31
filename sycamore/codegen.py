@@ -150,6 +150,7 @@ class Gen:
         self.syms, self.pre, self.scope, self.lambdas, self.trees, self.letters_ = {}, [], {}, [], [], {}
         self.through, self.steps_of, self.from_zero = set(), set(), False      # the rules used so far, at a letter and at a number, and whether a sum around this starts at 0
         self.deps, self.defines, self.free, self.uses = {}, [], {}, {}
+        self.alone = False                          # True while a line works out members of rules for itself, without those from other lines
         self.maybe = {}                             # like deps, for values that a line only looks at: it also works without them
         self.new, self.auto, self.bare, self.stack, self.notes, self.touched, self.apart, self.renewed, self.facts = {}, {}, set(), [], [], set(), [], set(), []
         self.fresh = {k for k, _ in self.defined()}
@@ -502,16 +503,18 @@ class Gen:
         if n.bold or z.star or z.acc or self.key(z) == self.key(n):
             return code
         saved = dict(self.free), dict(self.uses), dict(self.syms), dict(self.deps)
-        try:
+        kept, self.auto, self.pre, self.defines, self.alone = (self.auto, self.pre, self.defines, self.alone), {}, [], [], True
+        try:                                        # the members of rules that z needs are worked out in here, because the line that used them first can have an error
             d = self.get(self.key(z))
             if self.key(z) in self.scope or d and d.kind == "value" or self.family(z) or self.numbers(z) and (self.parent(z) or self.row(z)):
                 value = self.g_sym(z).code
-                a = self.auto.get(self.key(z)) or self.env.auto.get(self.key(z)) if self.family(z) else None
-                value = self.inline(a, [a.at]) if a else value       # not from the line that used u_2 first, which can have an error
-                code = f"ws.no_bar({code}, lambda: {value})"
+                steps = [f"({py} := {v})" for py, _, v in (q.partition(" = ") for q in self.pre)]
+                code = f"ws.no_bar({code}, lambda: ({', '.join([*steps, value])},)[-1])"
                 self.maybe.update({p: c for p, c in self.deps.items() if p not in saved[3]})
         except MathError:                           # z has an error, which is no reason to refuse z̄
             self.syms = saved[2]
+        finally:
+            self.auto, self.pre, self.defines, self.alone = kept
         self.free, self.uses, self.deps = saved[0], saved[1], saved[3]
         return code
 
@@ -982,7 +985,7 @@ class Gen:
             raise MathError(f"The rule needs a starting value: define ${x}$.")
         if len(self.stack) > 150:
             raise MathError("The rule goes back more than 150 steps without reaching a starting value.")
-        a = self.auto.get(k) or self.env.auto.get(k)
+        a = self.auto.get(k) or (None if self.alone else self.env.auto.get(k))
         if not (a and a.rule == f.ver and self.current(a.uses)):
             saved, self.scope = (self.scope, self.free, self.uses, self.lambdas), {f.index: ("int", t)}
             self.free, self.uses, self.lambdas = {}, {k: self.ver(k)}, []

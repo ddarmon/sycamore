@@ -3167,15 +3167,49 @@ def wraps(e, x):
     return any(any(q.has(x) and unreal(q) for q in [*u.args[0].atoms(sp.exp), *(p for p in u.args[0].atoms(sp.Pow) if p.exp.free_symbols)]) for u in cuts_of(e))
 
 
-def new_cuts(body, x, lo, hi, out):
-    """Does integration bring in a root or a logarithm that can change its branch on the way? ln(1 + z) cannot. ln((1 + z)² + 1) can, and so can ln(10 + e^z)."""
-    old = {q.args[0].xreplace({x: v}) for q in cuts_of(body) for v in (lo, hi)}
-    for q in cuts_of(out):
+def straight(u, s, zero=False):
+    """Does u move along a straight line, for s > 0, that cannot cross the negative numbers without going through 0? It does as c + k·s^n where an end is a positive number, or where k is real. With zero, only when it starts at 0."""
+    c, change = sp.expand(u).as_independent(s, as_Add=True)
+    parts = [q.as_independent(s, as_Add=False) for q in sp.Add.make_args(change)]
+    if len({r for _, r in parts}) > 1:
+        return False
+    k, (b, n) = sp.Add(*[q for q, _ in parts]), parts[0][1].as_base_exp()
+    return bool(b == s and n.is_positive and (c == 0 if zero else c.is_nonnegative or k.is_real or n == 1 and grow(c + k).is_nonnegative))
+
+
+def straight_way(body, x, lo, hi):
+    """Can the roots and logarithms that an integral of body brings in be followed from lo to hi? They can when everything in body that can be 0 below a fraction line, or inside of a root or a logarithm, moves along a straight line."""
+    s = sp.Dummy(positive=True)
+    way = lo + (hi - lo) * s if lo.is_finite is not False and hi.is_finite is not False else x if lo.is_finite is False and hi.is_finite is False else lo + s if hi == sp.oo else hi - s if lo == -sp.oo else None
+    if way is None:
+        return False
+    at = lambda u: u.xreplace({x: s if way == x else way})
+    if any(q.has(x) and not isinstance(q, (sp.exp, sp.sin, sp.cos, sp.sinh, sp.cosh, *CUTS)) for q in body.atoms(sp.Function)):
+        return False
+    for q in body.atoms(sp.Pow, *CUTS):
         u = q.args[0]
-        rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True) if u.free_symbols else (u, sp.Integer(0))
-        if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or terms.has(sp.Function) or any(p.exp.free_symbols for p in terms.atoms(sp.Pow)) or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
+        if not u.has(x) or isinstance(q, sp.Pow) and q.exp.is_integer and q.exp.is_nonnegative:
+            continue
+        if isinstance(q, sp.Pow) and q.exp.is_integer:      # only where it is 0 counts, so each factor can be looked at by itself
+            parts = [g for g, _ in sp.factor_list(u)[1]] if u.is_polynomial(x) else [u]
+            if not all(straight(at(g), s) or straight(at(-g), s) for g in parts if g.has(x)):
+                return False
+        elif not straight(at(u), s, zero=isinstance(q, CUTS) and not isinstance(q, sp.log)):
+            return False
+    return True
+
+
+def new_cuts(body, x, lo, hi, out):
+    """Is there a root or a logarithm in the integral that can change its branch on the way? ln(1 + z) cannot. ln((1 + z)² + 1) can, and so can ln(10 + e^z)."""
+    ends = {q.args[0].xreplace({x: v}) for q in cuts_of(body) if q.has(x) for v in (lo, hi)}
+    still = {q.args[0] for q in cuts_of(body) if not q.has(x)}
+    cuts = [q for q in cuts_of(out) if (u := q.args[0]).free_symbols and u not in still and not any(grow(u - w) == 0 for w in still)]
+    for q in cuts:
+        u = q.args[0]
+        rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True)
+        if u not in ends and not any(grow(u - w) == 0 for w in ends) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
             return True
-    return False
+    return bool(cuts) and not straight_way(body, x, lo, hi)
 
 
 def along(body, x, lo, hi, out):
