@@ -921,7 +921,7 @@ async function deleteRow(n) {
   deleting = true;
   try {
     const all = [...document.querySelectorAll('#library tbody a')].map(a => a.dataset.name), next = all[all.indexOf(n) + 1] ?? all.at(-2), mine = visit, opened = items.find(x => x.name === n)?.opened;
-    let j; try { const r = await api('/api/delete', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(e instanceof TypeError || /^(Timeout|Abort)Error$/.test(e.name) ? `No answer from the server. If ${short(n)} is no longer in this list, it is in the folder Deleted.` : e.message); }
+    let j; try { const r = await api('/api/delete', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(e instanceof TypeError || /^(Timeout|Abort)Error$/.test(e.name) ? `No answer from the server. If ${short(n)} is no longer in this list, it ${n[0] === '/' ? 'was only taken off it' : 'is in the folder Deleted'}.` : e.message); }
     if (mine !== visit) return;
     await refresh(); if (mine !== visit) return;
     gone.push({name: n, kept: j.kept, opened}); showGone(); say(j.kept ? `Deleted ${short(n)}` : `Removed ${short(n)} from this list`); pickRow(next);
@@ -933,8 +933,9 @@ async function undelete() {
   try {
     const x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
     if (!r) return say('Not undone: no answer from the server.');
-    if (!r.ok) return say((await r.json()).error);
-    gone = gone.filter(y => y !== x); showGone(); await refresh(); say(`${short(x.name)} is back`); pickRow(x.name);
+    gone = gone.filter(y => y !== x); showGone();      // also when it cannot come back, so that the ones before it can
+    if (!r.ok) { const {error} = await r.json(); return say(x.kept ? `${error.replace(/^\[Errno.*/, 'Not undone.')} The deleted one stays in the folder Deleted as ${x.kept}.` : error); }
+    await refresh(); say(`${short(x.name)} is back`); pickRow(x.name);
   } finally { deleting = false; }
 }
 $('#undelete').onclick = undelete;

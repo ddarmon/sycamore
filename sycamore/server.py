@@ -385,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
                         if p.exists():
                             raise ValueError(f"There is already a sheet called {name}.")
                         os.rename(q, p)
-                    if (when := b.get("opened")) and isinstance(when, (int, float)):
+                    if (when := b.get("opened")) and isinstance(when, (int, float)) and 0 < when < 1e11:
                         LIBRARY.touch(name, when=when)
                 return self.send({"ok": True})
             if self.path == "/api/save":
