@@ -62,6 +62,7 @@ for extra in ("", "Mac.example.ts.net:8451"):
             s1 = save("Late", "one", stamp=s0, id="i1")[1]      # the page does not get this answer, gives up i2, and goes back to what i1 wrote
             code, s3 = save("Late", "one", stamp=s0, id="i3", after=["i1", "i2"])
             check("the save after a lost answer", (code, s3 == s1), (200, True))
+            check("the same request a second time", save("Late", "one", stamp=s0, id="i3", after=["i1", "i2"]), (200, s3))
             check("one that the page gave up arrives late", save("Late", "two", stamp=s0, id="i2", after=["i1"])[0], 409)
             check("another device does not know those saves", save("Late", "other", stamp=s0, id="j1")[0], 409)
             save("Other", "by another device", stamp=save("Other", "start", stamp="", id="k0")[1], id="j2")

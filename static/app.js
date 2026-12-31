@@ -9,10 +9,10 @@ const $ = s => document.querySelector(s);
 if (!CSS.supports('field-sizing', 'content')) $('#name').style.width = '300px';
 let token = $('meta[name=token]').content;
 const tab = String(Math.random()).slice(2);
-// How long to wait for an answer, except for results. A request over a bad connection can otherwise wait forever, and saves go one at a time. A large sheet has longer: 2 KB a second are enough.
+// How long to wait for an answer, except for results. A request over a bad connection can otherwise wait forever, and saves go one at a time. A large sheet has longer, 2 KB a second are enough, and so has one that is opened, whose size is not known yet.
 const LIMIT = 60000, noAnswer = e => e instanceof TypeError || /^(Timeout|Abort)Error$/.test(e.name);
 async function api(path, body, again = true) {
-  const text = body && JSON.stringify(body), r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'X-Token': token}, body: text, ...path !== '/api/eval' && {signal: AbortSignal.timeout(LIMIT + (text?.length ?? 0) / 2)}});
+  const text = body && JSON.stringify(body), r = await fetch(path, {method: body ? 'POST' : 'GET', headers: {'X-Token': token}, body: text, ...path !== '/api/eval' && {signal: AbortSignal.timeout(path === '/api/open' ? 5 * LIMIT : LIMIT + (text?.length ?? 0) / 2)}});
   if (!r.ok && !r.headers.get('X-Version')) throw TypeError('This answer is not from Sycamore.');      // a proxy says that it cannot reach it
   if (r.headers.get('X-Version') !== $('meta[name=version]').content) $('#update').hidden = false;
   if (r.status !== 403 || !again) return r;
