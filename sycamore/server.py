@@ -355,7 +355,9 @@ class Handler(BaseHTTPRequestHandler):
                     conflict = mine in SAVED or now != b.get("stamp", "") and now not in [SAVED.get(x) for x in after]
                     for x in after:
                         SAVED.setdefault(x, None)
-                    if conflict:
+                    if mine in SAVED and now and SAVED[mine] == now:      # the same request again: it is done
+                        conflict, reply = False, {"stamp": now}
+                    elif conflict:
                         reply = {"conflict": True}
                     else:
                         ready()
