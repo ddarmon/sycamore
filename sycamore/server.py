@@ -123,7 +123,7 @@ def evaluate(cells, emit, tab="", turn=0, numbers=False):
                 if any(c in failed for c in r["deps"].values()):
                     res["error"] = "This depends on a line above that has no result yet."
                 else:
-                    deps = {n: keys[c] for n, c in r["deps"].items()}
+                    deps = {n: keys[c] for n, c in [*r["deps"].items(), *((n, c) for n, c in r.get("maybe", {}).items() if c in keys and c not in failed)]}
                     key = keys[r["id"]] = hashlib.sha256(json.dumps([r["code"], sorted(deps.items())]).encode()).hexdigest()
                     show = r["defines"][-1] if r["kind"] == "value" else None
                     with WORKER.lock:

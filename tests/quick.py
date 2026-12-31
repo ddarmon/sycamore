@@ -31,6 +31,9 @@ def run(lines, verbose=False):
                 try:
                     for n, k in r["deps"].items():
                         names[n] = store[k][n]
+                    for n, k in r.get("maybe", {}).items():
+                        if n in store.get(k, {}):
+                            names[n] = store[k][n]
                     exec(r["code"], names)
                     store[r["id"]] = {n: names[n] for n in r["defines"]}
                     d = ws.texts(ws.show(names[lab(r["id"])])) if r["kind"] == "value" else {}

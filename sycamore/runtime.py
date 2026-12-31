@@ -1567,7 +1567,11 @@ def numeric(a, what):
 
 def no_bar(sym, x):
     """The name z̄, which is a name of its own, as for a mean. Not next to a z that is not real, where it would be read as the conjugate."""
-    if any(isinstance(q, sp.Basic) and not is_any(q) and unreal(q) and grow(sp.im(q)) != 0 for q in (x if is_mat(x) else [x])):
+    try:
+        x = x()
+    except (NameError, MathError):                  # z has no value
+        return sym
+    if any(isinstance(q, sp.Basic) and not is_any(q) and (unreal(q) or type(q) is sp.Dummy and q.is_real is None) and grow(sp.im(q)) != 0 for q in (x if is_mat(x) else [x])):
         raise MathError("I do not know complex conjugates yet. For $z\\bar{z}$, write $|z|^2$.")
     return sym
 
@@ -2355,16 +2359,16 @@ def integral(f, name, lo, hi):
     if any(unreal(q) for q in (lo, hi)) and kinked(f, 1):
         raise MathError("I can integrate between complex numbers only a formula without absolute values, and without roots or logarithms that depend on the branch.")
     try:
-        out = integral_(f, name, lo, hi)
+        out, plain_ = integral_(f, name, lo, hi)
     except TypeError as e:
         if "non-real" not in str(e):
             raise
         raise MathError("I cannot find this integral between complex numbers.")
     far = any(unreal(q) for q in (lo, hi))
     x = sp.Dummy(name) if far else sp.Dummy(name, real=True)
-    for body, value in pairs_of(f(x), out):
+    for body, value in pairs_of(f(x), out) if far or any(unreal(q) for q in (plain_ if is_mat(plain_) else [plain_])) else ():
         if far or unreal(body):
-            ok = along(body, x, sp.sympify(lo), sp.sympify(hi), value)
+            ok = False if not isinstance(value, sp.Integral) and (wraps(body, x) or new_cuts(body, x, sp.sympify(lo), sp.sympify(hi), value)) else along(body, x, sp.sympify(lo), sp.sympify(hi), value)
             if ok is False or ok is None and (cut_in(body, [x]) or cut_in(value, value.free_symbols) or far and any(q.exp.is_negative and q.base.has(x) for q in body.atoms(sp.Pow))):
                 raise MathError("I cannot confirm this integral for complex numbers: there can be a point on the way where the function has no value, or where a root or a logarithm changes its branch.")
     if not isinstance(out, sp.Basic) or is_any(out):
@@ -2390,8 +2394,8 @@ def integral_(f, name, lo, hi):
     x = sp.Dummy(name, real=True)
     body = tidy(f(x))
     if is_mat(body):
-        return body.applyfunc(lambda e: definite(visible(e, x, "integrate"), x, lo, hi))
-    return definite(visible(scalar(body, "An integral"), x, "integrate"), x, lo, hi)
+        return body.applyfunc(lambda e: definite(visible(e, x, "integrate"), x, lo, hi)), body
+    return definite(visible(scalar(body, "An integral"), x, "integrate"), x, lo, hi), body
 
 
 def one_infinity(e):
@@ -2724,7 +2728,7 @@ def antiderivative(f, x):
         out = sp.integrate(visible(e, x, "integrate"), x)
         if unreal(e) and not out.has(sp.Integral):
             told = [within(2, lambda: agree_at(slope, e, p)) for slope in [out.diff(x)] for p in places(slope, e)]
-            if False in told or True not in told and cut_in(e, [x]):
+            if wraps(e, x) or False in told or True not in told and cut_in(e, [x]):
                 raise MathError(BRANCH)
         return settle(out + constant([x]))
     return body.applyfunc(one) if is_mat(body) else one(scalar(body, "An integral"))
@@ -2737,17 +2741,23 @@ def limit(f, name, to, side="+-"):
         if "non-real" not in str(e):
             raise
         raise MathError("I cannot find this limit at a complex number.")
-    if isinstance(to, sp.Basic) and unreal(to):     # from every direction, not only from the left and the right
+    if isinstance(to, sp.Basic) and unreal(to) and side == "+-":     # from every direction, not only from the left and the right
         u = sp.Dummy()
         body, told = f(u), []
 
         def look(point, way):
-            want = case_at(out, point)
-            near_ = case_at(body, point | {u: to.subs(point) + sp.Rational(1, 10**20) * way})
-            if want is None or near_ is None or not (want.is_number and near_.is_number):
-                return None
-            a, b = sp.N(near_, 30, maxn=200), sp.N(want, 30)
-            return bool(abs(a - b) < 1e-6 * (1 + abs(b))) if a.is_finite and b.is_finite else False
+            want, off = case_at(out, point), []
+            for k in (20, 60):
+                near_ = case_at(body, point | {u: to.subs(point) + sp.Rational(1, 10**k) * way})
+                if want is None or near_ is None or not (want.is_number and near_.is_number):
+                    return None
+                a, b = sp.N(near_, 30, maxn=400), sp.N(want, 30)
+                if not (a.is_finite and b.is_finite):
+                    return False
+                off.append(abs(a - b))
+                if off[0] < 1e-6 * (1 + abs(b)):
+                    return True
+            return bool(off[1] < off[0] / 2)        # 1/ln x goes to 0 slowly
         for point in places(to, out, body) if isinstance(body, sp.Basic) and not is_any(body) else ():
             told += [within(1, lambda: look(point, way)) for way in (1, -1, sp.I, -sp.I, 3 + 2 * sp.I, -2 + 3 * sp.I, -3 - 2 * sp.I, 2 - 3 * sp.I)]
             if False in told or not point.keys() - {u}:
@@ -3070,7 +3080,7 @@ def diff1(e, v):
 KINKED = (sp.Abs, sp.sign, sp.Max, sp.Min, sp.re, sp.im, sp.arg, sp.conjugate)
 
 
-PLACES = [sp.Rational(a, 10) + sp.I * sp.Rational(b, 10) for a, b in ((7, 4), (-20, 30), (-13, -8), (3, -26), (-4, 53), (31, -47), (-62, 19), (17, 91), (-33, -74), (2, 1))]
+PLACES = [sp.Rational(a, 10) + sp.I * sp.Rational(b, 10) for a, b in ((7, 4), (-20, 30), (-13, -8), (3, -26), (-4, 53), (31, -47), (-62, 19), (17, 91), (-33, -74), (2, 1), (-83, 31), (-210, 430), (350, -1200), (-900, 2700))]
 
 
 def places(*es):
@@ -3127,7 +3137,7 @@ def kinked(f, n):
     back = dict(zip(vs, us))
     for a, b in zip(g, h) if is_mat(g) else [(g, h)]:
         a, b = one_case(a), one_case(b).xreplace(back)
-        if any(e.has(sp.Piecewise, *KINKED) for e in (a, b)):
+        if any(e.has(sp.Piecewise, *KINKED) for e in (a, b)) or any(wraps(a, u) for u in us) and not any(wraps(b, u) for u in us):
             return True
         if a != b:
             told = [within(2, lambda: agree_at(a, b, p)) for p in places(a, b)]
@@ -3144,35 +3154,78 @@ def cut_in(e, vs):
     return isinstance(e, sp.Basic) and not is_any(e) and any((isinstance(q, sp.log) or not q.exp.is_integer and q.base != sp.E) and q.args[0].has(*vs) and unreal(q.args[0]) for q in e.atoms(sp.log, sp.Pow)) if vs else False
 
 
+CUTS = (sp.log, sp.atan, sp.acot, sp.atanh, sp.acoth, sp.asin, sp.acos, sp.asinh, sp.acosh)
+
+
+def cuts_of(e):
+    """The roots, logarithms, and inverse functions of complex numbers in e."""
+    return [q for q in e.atoms(sp.Pow, *CUTS) if (isinstance(q, CUTS) or not q.exp.is_integer and q.base != sp.E) and unreal(q.args[0])]
+
+
+def wraps(e, x):
+    """Is there a root or a logarithm of an exponential in e, such as ln(e^z), which is z only near 0?"""
+    return any(any(q.has(x) and unreal(q) for q in [*u.args[0].atoms(sp.exp), *(p for p in u.args[0].atoms(sp.Pow) if p.exp.free_symbols)]) for u in cuts_of(e))
+
+
+def new_cuts(body, x, lo, hi, out):
+    """Does integration bring in a root or a logarithm that can change its branch on the way? ln(1 + z) cannot, and ln((1 + z)² + 1) can."""
+    old = {q.args[0].xreplace({x: v}) for q in cuts_of(body) for v in (lo, hi)}
+    for q in cuts_of(out):
+        u = q.args[0]
+        rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True) if u.free_symbols else (u, sp.Integer(0))
+        if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
+            return True
+    return False
+
+
 def along(body, x, lo, hi, out):
     """Does the result of an integral with complex numbers match numbers? SymPy can miss a pole on the way, and the branch of a logarithm. None when that cannot be told."""
-    if out.has(sp.Integral):
+    if isinstance(out, sp.Integral):
         return True
     t, finite, told = sp.Dummy(real=True), lo.is_finite is not False and hi.is_finite is not False, 0
     f = body.xreplace({x: lo + (hi - lo) * t}) * (hi - lo) if finite else body
-    cuts = [mpmath.mpf(q) for q in ("0", "0.137", "0.291", "0.433", "0.578", "0.719", "0.853", "1")]
+    cuts = [mpmath.mpf(q) for q in ("0", "0.0001", "0.017", "0.137", "0.291", "0.433", "0.578", "0.719", "0.853", "0.981", "0.9999", "1")]
+
+    def value(point):
+        if not isinstance(out, sp.Piecewise):
+            return case_at(one_case(out), point)
+        for v, c in out.args:
+            try:
+                holds = c.subs(point) if isinstance(c, sp.Basic) else c
+            except TypeError:                       # z > -2 is SymPy's condition for a real z
+                holds = None
+            if holds == False:
+                continue
+            return case_at(one_case(v), point)
+        return None
 
     def look(point):
-        want = case_at(out, point)
-        if want is None or not want.is_number:
+        want, large = value(point), max(abs(q) for q in point.values()) > 20
+        if want is None or not want.is_number or large and not finite:
             return None
         want = mpmath.mpmathify(sp.N(want, 20))
         g = f.xreplace({q: point[q] for q in point if isinstance(q, sp.Indexed)}).subs(point, simultaneous=True)
         if g.has(sp.Integral, sp.Piecewise):
             return None
         if finite:
-            h, got, err = sp.lambdify(t, g, NUMERIC), mpmath.mpf(0), mpmath.mpf(0)
-            for p, q in zip(cuts, cuts[1:]):
-                v, e = mpmath.quad(h, [p, q], error=True)
-                got, err = got + v, err + e
+            h, w = sp.lambdify(t, g, NUMERIC), cuts[1]
+            again = mpmath.quad(h, [cuts[1], *(cuts[-2] * i / 23 for i in range(1, 23)), cuts[-2]]) if large else None
+            parts = [mpmath.quad(lambda s: h(w * s**40) * 40 * w * s**39, [0, 1], error=True),      # this also adds up x^(-9/10) near 0
+                     *(mpmath.quad(h, [p, q], error=True) for p, q in zip(cuts[1:], cuts[2:-1])), mpmath.quad(lambda s: h(1 - w * s**40) * 40 * w * s**39, [0, 1], error=True)]
+            got, err = mpmath.fsum(v for v, _ in parts), mpmath.fsum(e for _, e in parts)
+            if not mpmath.isfinite(got) or max(e for _, e in parts[1:-1]) > 0.05 * (1 + abs(got)):
+                return None if large else False      # a pole on the way, or many turns that are hard to add up
+            if large and not abs(again - mpmath.fsum(v for v, _ in parts[1:-1])) < 1e-8 * (1 + abs(got)):
+                return None
         else:
             got, err = quadrature(g, x, *(sp.sympify(q).subs(point) for q in (lo, hi)))
         if not mpmath.isfinite(got) or err > 0.05 * (1 + abs(got)):
-            return False if finite else None        # a pole on the way
+            return None
         return bool(abs(got - want) < 1e-6 * (1 + abs(got)) + 20 * err)
     for point in places(f.xreplace({x: t}), out, lo, hi):
         point.pop(t, None)
         point.pop(x, None)
+        point = point or {sp.Dummy(): sp.Integer(0)}
         ok = within(3, lambda: look(point))
         if ok is False:
             return False

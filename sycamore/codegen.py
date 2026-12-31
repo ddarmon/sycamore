@@ -150,6 +150,7 @@ class Gen:
         self.syms, self.pre, self.scope, self.lambdas, self.trees, self.letters_ = {}, [], {}, [], [], {}
         self.through, self.steps_of, self.from_zero = set(), set(), False      # the rules used so far, at a letter and at a number, and whether a sum around this starts at 0
         self.deps, self.defines, self.free, self.uses = {}, [], {}, {}
+        self.maybe = {}                             # like deps, for values that a line only looks at: it also works without them
         self.new, self.auto, self.bare, self.stack, self.notes, self.touched, self.apart, self.renewed, self.facts = {}, {}, set(), [], [], set(), [], set(), []
         self.fresh = {k for k, _ in self.defined()}
         self.turned, self.powers = [], []           # the T of each transpose, and each T that is an ordinary exponent
@@ -500,17 +501,16 @@ class Gen:
         z = n.but(acc=None if n.acc == "bar" else n.acc, star=n.star.replace("*", ""))
         if n.bold or z.star or z.acc or self.key(z) == self.key(n):
             return code
-        d = self.get(self.key(z))
-        if not (self.key(z) in self.scope or d and d.kind == "value" or self.numbers(z) and (self.parent(z) or self.row(z))):
-            return code
         saved = dict(self.free), dict(self.uses), dict(self.syms), dict(self.deps)
         try:
-            return f"ws.no_bar({code}, {self.g_sym(z).code})"
-        except MathError:
-            self.free, self.uses, self.syms, self.deps = saved
-            return code
-        finally:
-            self.free, self.uses = saved[:2]
+            d = self.get(self.key(z))
+            if self.key(z) in self.scope or d and d.kind == "value" or self.family(z) or self.numbers(z) and (self.parent(z) or self.row(z)):
+                code = f"ws.no_bar({code}, lambda: {self.g_sym(z).code})"
+                self.maybe.update({p: c for p, c in self.deps.items() if p not in saved[3]})
+        except MathError:                           # z has an error, which is no reason to refuse z̄
+            self.syms = saved[2]
+        self.free, self.uses, self.deps = saved[0], saved[1], saved[3]
+        return code
 
     def name_code(self, d):
         """A declared name."""
@@ -3038,7 +3038,7 @@ class Gen:
             lines.append(f"{name} = {code}")
             self.defines.append(name)
         return dict(code="\n".join(lines), syms=self.syms, reading=tex, ty=ty, free=self.free, uses=self.uses, node=node, defines=self.defines,
-                    deps={p: c for p, c in self.deps.items() if c != self.cell}, kind="value" if code is not None else "decl", notes=self.notes)
+                    deps={p: c for p, c in self.deps.items() if c != self.cell}, maybe={p: c for p, c in self.maybe.items() if c != self.cell and p not in self.deps}, kind="value" if code is not None else "decl", notes=self.notes)
 
 
 class Reader(Gen):
