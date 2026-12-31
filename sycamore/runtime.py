@@ -1595,7 +1595,7 @@ def norm(a, kind=None):
         return sp.Integer(0)
     if isinstance(a, Flex) or 1 not in a.shape and kind != "F":
         raise MathError("Say which matrix norm you mean, such as ‖A‖ with subscript F.")
-    if isinstance(a, Mat) and any(unreal(k) for _, k in ((w, k) for k, w in a.list())):
+    if isinstance(a, Mat) and complex_parts(a):
         raise MathError("I know the norm of a vector or matrix with complex entries only when its size is a number.")
     if kind in (None, "2", "F"):
         if is_mat(a):
@@ -2346,8 +2346,14 @@ def settle(e):
 
 def integral(f, name, lo, hi):
     if any(unreal(q) for q in (lo, hi)) and kinked(f, 1):
-        raise MathError("I can integrate between complex numbers only a formula without absolute values.")
-    out = integral_(f, name, lo, hi)
+        raise MathError("I can integrate between complex numbers only a formula without absolute values, and without roots or logarithms that depend on the branch.")
+    no_branches(f(sp.Dummy(name, real=True)))
+    try:
+        out = integral_(f, name, lo, hi)
+    except TypeError as e:
+        if "non-real" not in str(e):
+            raise
+        raise MathError("I cannot find this integral between complex numbers.")
     if not isinstance(out, sp.Basic) or is_any(out):
         return out
     if out.has(sp.I):
@@ -2700,6 +2706,7 @@ def antiderivative(f, x):
     if not getattr(x, "is_Symbol", False):
         raise MathError("This variable already has a value, so the integral needs limits.")
     body = f(x)
+    no_branches(body)
     if is_mat(body):
         return body.applyfunc(lambda e: settle(sp.integrate(visible(e, x, "integrate"), x) + constant([x])))
     return settle(sp.integrate(visible(scalar(body, "An integral"), x, "integrate"), x) + constant([x]))
@@ -2710,7 +2717,7 @@ def limit(f, name, to, side="+-"):
     x = sp.Dummy(name, real=True)
     body = visible(sp.sympify(scalar(f(x), "A limit")), x, "take a limit")
     if unreal(to) and kinked(f, 1):
-        raise MathError("I can take a limit at a complex number only of a formula without absolute values.")
+        raise MathError("I can take a limit at a complex number only of a formula without absolute values, and without roots or logarithms that depend on the branch.")
     if to.is_infinite:
         return one_limit(body, x, to, "+")
     if side != "+-":
@@ -3020,8 +3027,22 @@ KINKED = (sp.Abs, sp.sign, sp.Max, sp.Min, sp.re, sp.im, sp.arg, sp.conjugate)
 
 def kinked(f, n):
     """Does the function f of n numbers have an absolute value or the like in it? For a real x, |x|^2 would be x^2 at once."""
-    g = f(*[sp.Dummy() for _ in range(n)])
-    return any(isinstance(e, sp.Basic) and e.has(*KINKED) for e in (g if is_mat(g) else [g]))
+    us, vs = [sp.Dummy() for _ in range(n)], [sp.Dummy(real=True) for _ in range(n)]
+    g, h = f(*us), f(*vs)
+    if not all(isinstance(e, sp.Basic) and not is_any(e) or is_mat(e) for e in (g, h)):
+        return True
+    pairs = list(zip(g, h)) if is_mat(g) else [(g, h)]
+    back = dict(zip(vs, us))
+    return any(a.has(*KINKED) or b.has(*KINKED) or grow(a - b.xreplace(back)) != 0 for a, b in pairs)      # √(x²) is |x| and ln(e^x) is x for a real x only
+
+
+def no_branches(body):
+    """SymPy turns ln(e^(ix)) into ix inside an integral, which is wrong for a large x."""
+    for e in body if is_mat(body) else [body]:
+        for q in e.atoms(sp.log, sp.Pow) if isinstance(e, sp.Basic) and not is_any(e) else ():
+            u = q.args[0]
+            if (isinstance(q, sp.log) or not q.exp.is_integer and u != sp.E) and unreal(u) and u.has(sp.Pow, sp.exp, sp.Mul):
+                raise MathError("There is a root or a logarithm of a complex number in here, whose branch I cannot follow.")
 
 
 def smooth_in(e, v):
@@ -4072,6 +4093,7 @@ def real_only(e):
 
 def expect(e, apart=(), given=(), on=()):
     outside(given)
+    no_branches(tidy(e))
     e, apart = tidy(e), frozenset(map(frozenset, apart))
     real_only(e)
     if on:
@@ -6347,17 +6369,25 @@ NOT_COMPLEX = "I cannot compare complex numbers in a line of this kind."
 
 
 def complex_names(x):
-    """The names declared with ℂ anywhere in x: also in a vector, an expected value, the variable of a derivative, or the constant of an integral."""
+    return complex_parts(x) - {sp.I}
+
+
+def complex_parts(x):
+    """The imaginary unit and the names declared with ℂ, wherever they are in x: also in a vector, an expected value, the variable of a derivative, or the constant of an integral."""
     out, seen, todo = set(), set(), [x]
     while todo:
         q = todo.pop()
-        if isinstance(q, (Mat, Letter, Flex)):
-            todo += symbols(q)
+        if isinstance(q, Mat):
+            todo += [y for k, w in q.list() for y in (k, *w)]
+        elif isinstance(q, Letter):
+            todo += [q.r, q.c, *(q.node or ())[1:]]
+        elif isinstance(q, Flex):
+            todo.append(q.k)
         elif is_mat(q) or isinstance(q, (tuple, list, set, frozenset)):
             todo += list(q)
         elif isinstance(q, sp.Basic) and q not in seen:
             seen.add(q)
-            if type(q) is sp.Symbol and q.is_real is None:
+            if q is sp.I or type(q) is sp.Symbol and q.is_real is None:
                 out.add(q)
             elif isinstance(q, sp.Indexed):
                 out |= {q} if q.is_real is None else set()
@@ -6388,7 +6418,7 @@ def real_side(x):
         return x
     re_, im_ = within(3, lambda: sp.expand(x, complex=True).as_real_imag(), (None, None))
     if im_ is None or im_ != 0 and within(3, lambda: sp.simplify(im_)) != 0:
-        raise MathError("One side is not always a real number, so the two sides cannot be compared.")
+        raise MathError("I cannot confirm that both sides are always real numbers, so I cannot compare them.")
     return re_
 
 
@@ -6425,7 +6455,8 @@ def told_apart(a, b, given, where):
                 if not broken:
                     return story(point, funs, sides[:2], "=")
                 other = other or (point, funs, sides[:2])
-    return story(*other, "=") if other and not met else None       # √x and √(-x): x cannot satisfy both, so these are principal values
+    if other and not met and any(within(1, lambda: sp.simplify(p / q).is_negative) for p, q in itertools.combinations([e for e in needs if e != 0], 2)):
+        return story(*other, "=")                   # √x and √(-x): x cannot satisfy both, so these are principal values
 
 
 def verdict_(a, b, rel, digits, given, where, equal):

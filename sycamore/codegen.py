@@ -483,11 +483,28 @@ class Gen:
             self.stack.pop()
 
     def symbol(self, n, assume="real=True"):
-        py, m = self.pyname(n), re.fullmatch(r"\\bar\{(.*)\}|(.*)\^\{\*\}", self.tex(n))
-        if m and any(d.kind == "name" and getattr(d, "assume", None) == "" and d.tex == (m[1] or m[2]) for d in self.env.defs.values()):
+        py = self.pyname(n)
+        if (base := re.sub(r"\\bar\{((?:[^{}]|\{[^{}]*\})*)\}|\^\{\*\}", r"\1", self.tex(n))) != self.tex(n) and self.is_complex(base):
             raise MathError(f"I do not know complex conjugates yet. For $z\\bar{{z}}$, write $|z|^2$.")
         self.syms[py] = f"{py} = sp.Symbol({self.tex(n)!r}{', ' + assume if assume else ''})"
         return py
+
+    def is_complex(self, tex):
+        """Is this the name of a number declared with ℂ, or of a value with such a number or the imaginary unit in its formula?"""
+        flat, todo, seen = lambda t: re.sub(r"[{}\s]", "", t), [], set()
+        todo += [k for k, d in self.env.defs.items() if flat(d.tex) == flat(tex) and d.kind in ("name", "value")]
+        if any(f.assume == "" and flat(tex).startswith(flat(k.strip("|")) + "_") for k, f in self.env.families.items()):
+            return True
+        while todo:
+            k = todo.pop()
+            d = self.env.defs.get(k)
+            if d is None or k in seen:
+                continue
+            seen.add(k)
+            if getattr(d, "assume", None) == "" or "'const', v='i'" in repr(d.node):
+                return True
+            todo += [*d.free, *d.uses]
+        return False
 
     def name_code(self, d):
         """A declared name."""
