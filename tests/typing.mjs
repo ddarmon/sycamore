@@ -457,6 +457,26 @@ partial/partial x f => \frac{\partial}{\partial x}f
 2ln t/t => 2\ln\frac{t}{t}
 x_t-1/2 => \frac{x_{t-1}}{2}
 xbar => \bar{x}
+ii => \imaginaryI
+e^iipi=-1 => e^{\imaginaryI\pi}=-1
+e^iitheta=cos theta+ii sin theta => e^{\imaginaryI\theta}=\cos\theta+\imaginaryI\sin\theta
+e^iitheta+1 => e^{\imaginaryI\theta}+1
+e^-iitheta => e^{-\imaginaryI\theta}
+e^2pi ii => e^{2\pi}\imaginaryI
+e^2piiit => e^{2\pi\imaginaryI t}
+(a+bii)(a-bii) => (a+b\imaginaryI)(a-b\imaginaryI)
+1/(a+bii) => \frac{1}{a+b\imaginaryI}
+(a+bii)/2ii => \frac{a+b\imaginaryI}{2\imaginaryI}
+ii^2=-1 => \imaginaryI^2=-1
+x_i ii => x_i\imaginaryI
+A_ii+1 => A_{ii}+1
+A_ii^2 => A_{ii}^2
+Sigma_ii => \Sigma_{ii}
+sum_i=1^n A_ii => \sum_{i=1}^nA_{ii}
+A_iij => A_{iij}
+2pii => 2\pi i
+phii => \phi i
+X_i iid N(0,ii) => X_i\overset{iid}{\sim}N(0,\imaginaryI)
 thetahat => \hat{\theta}
 sum_i=1^n x_i => \sum_{i=1}^nx_i
 beta:=9/10 => \beta:=\frac{9}{10}

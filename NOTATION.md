@@ -71,6 +71,8 @@ A line that starts with `=` continues the line above. Lines can be joined into o
 | `\Gamma(x)`, `\operatorname{B}(a, b)`, `\Phi(x)`, `\Phi^{-1}(p)` | the gamma function, the beta function, and the distribution function of N(0, 1) and its inverse, unless you define the letter |
 | `\Phi^2(x)`, `f^2(3)` | the square of the value. `f^{-1}(3)` is refused, because it can be the inverse or 1/f(3) |
 | `e`, `\pi` | the constants, unless you define them. `1e-3` is refused, because e could be Euler's number. Write `1 \cdot 10^{-3}` |
+| `ii` | the imaginary unit, shown upright. The LaTeX is `\mathrm{i}` or `\imaginaryI`. A plain `i` is a variable or an index, also in `A_ii`, unless you write `i := \sqrt{-1}` |
+| `z \in \mathbb{C}` | z can be any complex number. Names without a declaration are real. `\sqrt{z}` and `\ln z` are the principal values. `<` and `>` need two real sides. `solve`, `E[...]`, and most integrals are for real numbers only |
 | `x_i` where `\mathbf{x} \in \mathbb{R}^n` | the entry of that vector |
 | `x_{1,2}` where `\mathbf{x}_i \in \mathbb{R}^2` | entry 2 of the vector 𝐱₁ |
 | `x^{(i)}` | observation i, also in sums over i. `\theta^{(t+1)}` is refused: write a step as a subscript |

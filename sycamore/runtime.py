@@ -135,6 +135,8 @@ class Printer(LatexPrinter):
         ts = super()._as_ordered_terms(e, order=order)
         if len(ts) == 2 and ts[0].could_extract_minus_sign() and not ts[1].could_extract_minus_sign():
             ts = ts[::-1]                           # x - a rather than -a + x
+        if len(ts) == 2 and e.is_number and ts[0].has(sp.I) and not ts[1].has(sp.I):
+            ts = ts[::-1]                           # -1 + 2i rather than 2i - 1
         return ts
 
     def primes(self, f, k, x, exp=None):
@@ -174,7 +176,7 @@ class Printer(LatexPrinter):
 def tex(e):
     if isinstance(e, (Mat, Flex, Ones)):
         return e.latex()
-    return Printer(dict(ln_notation=True)).doprint(e)
+    return Printer(dict(ln_notation=True, imaginary_unit="ri")).doprint(e)
 
 
 # ---------------------------------------------------------------- names
@@ -262,7 +264,7 @@ def item(name, *idx, law=None, **assume):
         idx = sorted(idx, key=sp.default_sort_key)
     if all(i.is_Integer for i in idx):
         return between(item_name(name, idx), 0, 1) if unit else sp.Symbol(item_name(name, idx), **{"real": True, **assume})
-    assume = {"real": True, **{k: v for k, v in assume.items() if k in ("positive", "nonnegative", "negative", "integer")}}     # on the label too, because SymPy rebuilds the base from it
+    assume = {"real": True, **{k: v for k, v in assume.items() if k in ("real", "positive", "nonnegative", "negative", "integer")}}     # on the label too, because SymPy rebuilds the base from it
     return sp.IndexedBase((Unit if unit else Twin if sym else Family)(name, **assume), **assume)[tuple(idx)]
 
 
@@ -1563,6 +1565,11 @@ def numeric(a, what):
     return a
 
 
+def unreal(e):
+    """Can e be a number that is not real? It has the imaginary unit in it, or a name declared with ℂ."""
+    return isinstance(e, sp.Basic) and (e.has(sp.I) or any(type(q) is sp.Symbol and q.is_real is None for q in loose(e)) or any(q.is_real is None for q in e.atoms(sp.Indexed)))
+
+
 def modulus(a):
     """|a|, refused where a is not a real number, as in |ln(-2)|."""
     a = sp.sympify(a)
@@ -1590,7 +1597,7 @@ def norm(a, kind=None):
         raise MathError("Say which matrix norm you mean, such as ‖A‖ with subscript F.")
     if kind in (None, "2", "F"):
         if is_mat(a):
-            return sp.sqrt(sum(x**2 for x in a))
+            return sp.sqrt(sum(sp.Abs(x)**2 if unreal(x) else x**2 for x in a))
         return sp.sqrt(trace(mul(T(a), a)) if a.shape[0] != 1 else mul(a, T(a)))
     if not is_mat(a):
         raise MathError("With a named size, only the usual (Euclidean) norm is supported.")
@@ -6122,12 +6129,20 @@ class Check:
         out = [verdict(a, b, r, d, self.given, self.where, self.equal) for a, b, r, d in zip(self.sides, self.sides[1:], self.rels, self.digits)]
         if len(out) == 1 and out[0]["status"] == "false" and self.rel == "=":
             slip = within(9, self.slip)
-            more = [q for q in (slip, within(3, lambda: multiple(*fit(*self.sides)))) if q]
+            more = [q for q in (slip, within(3, lambda: multiple(*fit(*self.sides))), within(6, self.meant_unit)) if q]
             if slip:
                 out[0]["slip"] = slip
             if more:
                 out[0]["more"] = " ".join(more)
         return out
+
+    def meant_unit(self):
+        """A line that fails because its i is a variable, and holds when i is the imaginary unit."""
+        i = sp.Symbol("i", real=True)
+        put = lambda x: x.applyfunc(put) if is_mat(x) else sp.sympify(x).subs(i, sp.I)
+        sides = [put(x) for x in self.sides if is_mat(x) or not is_any(x)]
+        if len(sides) == 2 and any(i in x.free_symbols for x in self.sides) and not any(i in sp.sympify(q[1]).free_symbols for q in self.where if not is_any(q[1])) and verdict(*sides, "=", None, self.given, self.where, self.equal)["status"] == "true":
+            return "Here $i$ is a variable. For the imaginary unit, type ii."
 
     def slip(self):
         """After a wrong step in a chain, a right one differs from the wrong line but still equals the line before it."""
@@ -6299,11 +6314,63 @@ def verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         TESTING.pop()
 
 
+def in_halves(a, b, given, where):
+    """Every name z declared with ℂ becomes Re z + i Im z, so that all names are real numbers."""
+    parts = [sp.sympify(e) for x in (a, b) if not is_any(x) or is_mat(x) for e in (x if is_mat(x) else [x])]
+    new = {q: sp.Symbol(HALVES[0] + q.name, real=True) + sp.I * sp.Symbol(HALVES[1] + q.name, real=True) for e in parts for q in loose(e) if type(q) is sp.Symbol and q.is_real is None}
+    new |= {q: sp.IndexedBase(HALVES[0] + q.base.label.name, real=True)[q.indices] + sp.I * sp.IndexedBase(HALVES[1] + q.base.label.name, real=True)[q.indices] for e in parts for q in e.atoms(sp.Indexed) if q.is_real is None}
+    put = lambda x: x.applyfunc(put) if is_mat(x) else x.xreplace(new).replace(sp.Abs, sp.Abs) if new and isinstance(x, sp.Basic) else x
+    return put(a), put(b), [put(g) for g in given], [(k, put(w)) for k, w in where]
+
+
+def real_side(x):
+    """One side of < or >, which has to be a real number."""
+    if is_any(x) or not unreal(sp.sympify(x)):
+        return x
+    re_, im_ = within(3, lambda: sp.expand(x, complex=True).as_real_imag(), (None, None))
+    if im_ is None or im_ != 0 and within(3, lambda: sp.simplify(im_)) != 0:
+        raise MathError("One side is not always a real number, so the two sides cannot be compared.")
+    return re_
+
+
+def told_apart(a, b, given, where):
+    """A point at which a and b are certainly different, in words. For numbers that need not be real, so their two parts are compared."""
+    if any(is_any(x) and not is_mat(x) for x in (a, b)) or is_mat(a) and a.shape != b.shape:
+        return None
+    needs = [e for e, _ in demands(a) | demands(b) if not unreal(e) and not any(label(q) or isinstance(q, sp.Dummy) for q in e.free_symbols)]      # √x and ln x mean that x is not negative, as everywhere else
+    must = [("least", e) for e in needs] + [("least", g) for g in given] + list(where)
+    rng, start = random.Random(7), time.monotonic()
+    for t in range(16 if any(loose(x) | functions(x).keys() for x in (a, b)) else 1):
+        if time.monotonic() - start > 5:
+            break
+        got = within(3, lambda: example([a, b, *[w for _, w in must]], t, rng))
+        if not got:
+            continue
+        point, funs, sides = got
+        if any(suits(k, w) is False for (k, _), w in zip(must, sides[2:])):
+            continue
+        for x, y in zip(*sides[:2]) if is_mat(sides[0]) else [sides[:2]]:
+            d = sp.sympify(x - y)
+            if not d.is_number or d.has(sp.oo, sp.zoo, sp.nan):
+                continue
+            u, v = (within(1, lambda: sp.N(q, 30, maxn=60)) for q in (x, y))
+            if u is None or v is None or abs(sp.N(u - v, 15)) < 1e-15 * (1 + abs(sp.N(u, 15))):       # nothing to find here, and to be certain that a difference is 0 takes long
+                continue
+            if any(within(2, lambda: compare(q, 0)) in (1, -1) for q in within(2, d.as_real_imag, ())):
+                return story(point, funs, sides[:2], "=")
+
+
 def verdict_(a, b, rel, digits, given, where, equal):
     if rel == r"\approx":
         return near(a, b, digits)
     a, b = fit(a, b)
     one_range(a, b)
+    if any(unreal(e) for x in (a, b) for e in (x if is_mat(x) else [x])):
+        a, b, given, where = in_halves(a, b, given, where)
+        if rel in ("<", ">", r"\leq", r"\geq"):
+            a, b = (real_side(x) for x in (a, b))
+        elif rel == "=" and (point := told_apart(a, b, given, where)):       # before any algebra, which is made for real numbers
+            return dict(status="false", tex=point)
     equal = [q for q in equal if about(q[1], a) or about(q[1], b)]
     if equal and not (is_any(a) != is_any(b) or is_any(a) and not isinstance(a, Flex) and not isinstance(b, Flex) and a.shape != b.shape):
         got = verdict(a, b, rel, digits, given, where) if len(equal) and rel == "=" and not is_any(a) and grow(a - b) == 0 else None
@@ -6400,7 +6467,7 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
     rng, tried, free = random.Random(7), 0, bool(loose(a) | loose(b) | letters(a) | letters(b) | {s for x in (a, b) if isinstance(x, sp.Basic) for s in x.atoms(Atom)}) or bool(functions(a) or functions(b))
     start = time.monotonic()
     WIDE[:] = [1] if not any(is_any(x) or letters(x) or isinstance(x, sp.Basic) and x.has(sp.Sum, sp.Product, sp.Integral, sp.factorial, sp.Indexed, Atom) for x in (a, b)) else []
-    logs = rel == "=" and not any(is_mat(x) or is_any(x) for x in (a, b)) and (a.has(sp.log) or b.has(sp.log)) and within(5, lambda: by_logs(a, b), False)
+    logs = rel == "=" and real and not any(is_mat(x) or is_any(x) for x in (a, b)) and (a.has(sp.log) or b.has(sp.log)) and within(5, lambda: by_logs(a, b), False)
     for t in range(40 if free else 1):
         if time.monotonic() - start > 9:
             break
@@ -6503,7 +6570,7 @@ def surely(q, lims=()):
 def ln(a):
     """ln a. The logarithm of a product over a sample, or of a density, becomes a sum."""
     a = sp.sympify(a)
-    if not (a.is_Mul or a.is_Pow or isinstance(a, sp.Product)) or not a.has(sp.Sum, sp.Product) and not any(q.is_Pow and q.base == sp.E or isinstance(q, sp.exp) for q in sp.Mul.make_args(a)):
+    if unreal(a) or not (a.is_Mul or a.is_Pow or isinstance(a, sp.Product)) or not a.has(sp.Sum, sp.Product) and not any(q.is_Pow and q.base == sp.E or isinstance(q, sp.exp) for q in sp.Mul.make_args(a)):
         return sp.log(a)
     e = parts_of_log(a, surely)
     return clean(e) if e != sp.log(a) else e
@@ -7400,9 +7467,15 @@ def near(a, b, digits):
     return dict(status="true", note="to the digits shown") if ok else dict(status="false", tex=rf"\text{{the value is }}{tex(sp.N(a, digits + 4) if b.is_Rational else sp.N(b, digits + 4))}")
 
 
+HALVES = r"\operatorname{Re}", r"\operatorname{Im}"
+
+
 def story(point, funs, sides, rel):
     """A counterexample in words."""
-    where = []
+    where, halves = [], {s.name: v for s, v in point.items() if isinstance(s, sp.Symbol) and s.name.startswith(HALVES)}
+    for n in sorted({k[len(HALVES[0]):] for k in halves}):
+        where.append(f"{n}={tex(halves.get(HALVES[0] + n, 0) + sp.I * halves.get(HALVES[1] + n, 0))}")
+    point = {s: v for s, v in point.items() if not (isinstance(s, sp.Symbol) and s.name in halves)}
     for s, v in point.items():
         s = s if isinstance(s, str) else tex(s)
         if s == "#":
@@ -7587,7 +7660,7 @@ def show(x):
         es = list(x) if is_mat(x) else [x]
         if len(es) == 1 and (es[0].is_number and es[0].has(sp.Integral) or es[0].free_symbols and all(as_integral(q) is not None for q in es[0].free_symbols)) and (v := numeric_integrals(es[0])):
             out["near"] = tex(v[0].n(7))
-        elif all(e.is_number for e in es) and not any(e.has(sp.Integral, sp.Limit) for e in es) and any(not e.is_Integer and not e.is_Float for e in es) and not any(e.has(sp.oo, -sp.oo, sp.zoo, sp.nan) for e in es):
+        elif all(e.is_number for e in es) and not any(e.has(sp.Integral, sp.Limit) for e in es) and any(not e.is_Integer and not e.is_Float and not (e.has(sp.I) and e == sp.expand(e) and all(q.is_Integer for q in e.as_real_imag())) for e in es) and not any(e.has(sp.oo, -sp.oo, sp.zoo, sp.nan) for e in es):
             out["near"] = tex(x.evalf(7))
         if any(e.has(sp.nan, sp.zoo) for e in es):
             raise MathError("This divides by zero.")

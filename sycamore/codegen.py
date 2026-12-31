@@ -772,7 +772,7 @@ class Gen:
             if self.asleep:                         # in the formula of a function, which is written out for each number
                 return E(f"ws.no_letter({d.tex!r})", ATOM, "s", self.tex(n), ATOM)
             raise MathError(f"${d.tex}$ has a value, so " + ("this sum needs numbers as limits. Give the limit a value first." if any(e[0] == "idx" for e in self.scope.values()) else f"the subscript of ${self.tex(n)}$ needs to be a number."))
-        extra = "" if fam.assume == "real=True" else ", " + fam.assume
+        extra = "" if fam.assume == "real=True" else ", " + (fam.assume or "real=None")       # ℂ
         if getattr(fam, "law", None):
             self.one_subscript(n, len(idx))
             self.uses.update(fam.uses)
@@ -1184,7 +1184,7 @@ class Gen:
             raise MathError("An absolute value needs a number, not a vector. For the length of a vector, type norm or two bars on each side.")
         if a.ty == "m":                             # |xᵀy|, if this is a number
             return E(f"ws.bars({a.whole()})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
-        return E(f"{'ws.modulus' if re.search(r'sqrt|ln|log|frac|\^', a.tex) else 'sp.Abs'}({self.number(a, 'An absolute value')})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
+        return E(f"{'ws.modulus' if re.search(r'sqrt|ln|log|frac|\^', a.tex) and r'\mathrm{i}' not in a.tex else 'sp.Abs'}({self.number(a, 'An absolute value')})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
 
     def g_norm(self, n):
         a = self.gen(n.a)
