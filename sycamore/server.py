@@ -271,7 +271,7 @@ def shared(notes):
 
 DELETED = SHEETS / "Deleted"                        # deleted sheets are only moved here, so that they can come back
 SAVING = threading.Lock()                          # of two saves at once, the second must see what the first one wrote
-SAVED = {}                                         # the last saves, by the id that the page gave them, with the stamp of what they wrote
+SAVED = {}                                         # the last saves, by the id that the page gave them, with the stamp of what they wrote. None: the page has given that one up, and it must not be done if it still arrives
 
 
 class Server(ThreadingHTTPServer):
@@ -388,7 +388,11 @@ class Handler(BaseHTTPRequestHandler):
                 p = sheet_path(b["name"])
                 with SAVING:
                     # What is there can also be from a save of this page whose answer got lost
-                    if conflict := (now := stamp(p)) != b.get("stamp", "") and now not in [SAVED.get(x) for x in b.get("after", [])]:
+                    now, mine, after = stamp(p), str(b.get("id") or ""), [str(x) for x in b.get("after") or []]
+                    conflict = mine in SAVED or now != b.get("stamp", "") and now not in [SAVED.get(x) for x in after]
+                    for x in after:
+                        SAVED.setdefault(x, None)
+                    if conflict:
                         reply = {"conflict": True}
                     else:
                         ready()
@@ -404,10 +408,10 @@ class Handler(BaseHTTPRequestHandler):
                         if new:
                             LIBRARY.touch(b["name"])
                         reply = {"stamp": stamp(p)}
-                        if b.get("id"):
-                            SAVED[b["id"]] = reply["stamp"]
-                            while len(SAVED) > 1000:
-                                del SAVED[next(iter(SAVED))]
+                        if mine:
+                            SAVED[mine] = reply["stamp"]
+                    while len(SAVED) > 1000:
+                        del SAVED[next(iter(SAVED))]
                 return self.send(reply, 409 if conflict else 200)
             if self.path == "/api/eval":
                 def emit(*rs):

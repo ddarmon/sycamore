@@ -50,9 +50,9 @@ for (const [how, x] of [['is cut off', '70702'], ['fails', '70703']]) {
   await p.route('**/api/open', async r => { const a = await r.fetch(); await p.waitForTimeout(1800); await r.fulfill({response: a}); }, {times: 1});
   await p.route('**/api/save', async r => { if (!first || !r.request().postData().includes('70704')) return r.continue(); first = false; await held; return r.abort('connectionreset'); });
   await hide(true); await hide(false); await p.waitForTimeout(200); await tap('70704'); await p.waitForTimeout(2300); go(); await lands('nor when it starts while the newer version is on its way', '70704'); }
-// a save that never ends: the page says so, gives up, and saves again. The limit is 60 seconds, 3 in this test
+// a save that never ends: the page says so, gives up, and saves again. The limit is 60 seconds, 4.5 in this test
 for (const [how, x] of [['is not heard', '70706'], ['is written, but its answer gets lost', '70707']]) {
-  const q = await b.newPage(phone); q.on('pageerror', e => errs.push(e.message)); await q.addInitScript(() => { const t = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => t(ms === 60000 ? 4500 : ms); });
+  const q = await b.newPage(phone); q.on('pageerror', e => errs.push(e.message)); await q.addInitScript(() => { const t = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => t(ms >= 60000 ? 4500 : ms); });
   await q.goto(url); await q.waitForFunction(() => window.sheet?.fresh); await q.evaluate(() => sheet.fresh()); await q.waitForSelector('#keypad:not([hidden])'); await tapper(q)('1\n'); await q.waitForFunction(() => document.querySelector('#status').textContent === 'Saved'); await q.evaluate(() => sheet.save());
   const was = await q.evaluate(() => sheet.name); let first = true;
   await q.route('**/api/save', async r => { if (!first || !r.request().postData().includes(x)) return r.continue(); first = false; if (how !== 'is not heard') await r.fetch(); });      // and no answer
