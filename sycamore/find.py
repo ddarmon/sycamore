@@ -1,15 +1,44 @@
 """Looks for words inside sheets. Math is stored as LaTeX, and people look for it as they type it, so both are brought to one form: \\frac{1}{x^{2}} is 1/x^2."""
 import re
+import unicodedata
 
-SAME = {"leq": "<=", "le": "<=", "geq": ">=", "ge": ">=", "neq": "!=", "ne": "!=", "cdot": "*", "times": "*", "ast": "*", "to": "->", "rightarrow": "->", "infty": "inf", "coloneq": ":=", "coloneqq": ":=",
-        "lbrack": "[", "rbrack": "]", "mid": "|", "vert": "|", "lvert": "|", "rvert": "|", "sim": "~", "differentialD": "d", "exponentialE": "e", "top": "T", "prime": "'"}
-QUIET = {"lbrace", "rbrace", "left", "right", "mathbf", "boldsymbol", "bm", "mathrm", "mathbb", "mathsf", "operatorname", "text", "quad", "qquad", "placeholder", "limits", "displaystyle"}
-IN_TEXT = re.compile(r"\$\$?([^$]+)\$\$?|\\\((.+?)\\\)|\\\[(.+?)\\\]", re.S)
+GREEK = dict(zip("αβγδεζηθικλμνξοπρστυφχψω", "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split()))
+SIGNS = str.maketrans({"≤": "<=", "≥": ">=", "≠": "!=", "∞": "inf", "→": "->", "·": "*", "×": "*", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "ς": "σ", "∂": "partial", "∇": "nabla", "∑": "sum", "∏": "prod", "∫": "int", "√": "sqrt", "∈": "in", "ℝ": "RR", "ℕ": "NN"})
+SAME = {"leq": "<=", "le": "<=", "geq": ">=", "ge": ">=", "neq": "!=", "ne": "!=", "cdot": "*", "times": "*", "ast": "*", "to": "->", "rightarrow": "->", "infty": "inf", "coloneq": ":=", "coloneqq": ":=", "lbrack": "[", "rbrack": "]",
+        "mid": "|", "vert": "|", "lvert": "|", "rvert": "|", "Vert": "||", "lVert": "||", "rVert": "||", "|": "||", "sim": "~", "differentialD": "d", "exponentialE": "e", "top": "t", "prime": "'", "doubleprime": "''",
+        "varepsilon": "epsilon", "varphi": "phi"}
+QUIET = {"lbrace", "rbrace", "left", "right", "Bigr", "Bigl", "bigr", "bigl", "mathbf", "boldsymbol", "bm", "mathrm", "mathsf", "operatorname", "text", "quad", "qquad", "placeholder", "limits", "displaystyle"}
+
+
+def split(text):
+    """(the words, [formulas]) of a paragraph. Formulas are in $ $, $$ $$, \\( \\), or \\[ \\]."""
+    out, math, at, missing = [], [], 0, set()
+    for m in re.finditer(r"\$\$?|\\[(\[]", text):
+        end = {"\\(": "\\)", "\\[": "\\]"}.get(m[0], m[0])
+        if m.start() < at or end in missing:
+            continue
+        i = text.find(end, m.end())
+        if i < 0:
+            missing.add(end)                        # there is none further down either
+        elif i > m.end():
+            out.append(text[at:m.start()])
+            math.append(text[m.end():i])
+            at = i + len(end)
+    return " ".join([*out, text[at:]]), math
+
+
+def plain(s):
+    """Small letters without accents, and Greek ones by their names."""
+    s = unicodedata.normalize("NFKD", s.translate(SIGNS))
+    return "".join(GREEK.get(c, c) for c in "".join(c for c in s if not unicodedata.combining(c)).lower())
 
 
 def typed(tex):
-    """Without spaces and round brackets, which are often only there to group. A fraction becomes top/bottom."""
-    out, fractions, open_boxes = [], [], []         # fractions: how many of its two parts each one still waits for
+    """(the formula as it is typed, the places in it where a letter, a name, or a sign starts). Without spaces and round brackets, which are often only there to group."""
+    tex = re.sub(r"\\(?:mathbf|boldsymbol|bm)\s*\{([^{}]*)\}", r"{\1}", tex)
+    tex = re.sub(r"\\mathbb\s*\{?([A-Z])\}?", r"{\1\1}", tex)
+    tex = re.sub(r"\\(?:over|wide)?(bar|hat|tilde|line)\s*(?:\{\{([^{}]*)\}\}|\{([^{}]*)\}|([a-zA-Z]))", lambda m: "{" + (m[2] or m[3] or m[4] or "") + {"line": "bar"}.get(m[1], m[1]) + "}", tex)
+    out, fractions, boxes = [], [], []              # fractions: how many of its two parts each one still waits for
 
     def part():                                     # a letter, a command, or a box has ended
         while fractions:
@@ -19,48 +48,81 @@ def typed(tex):
             fractions.pop()                         # it is complete, and can itself be a part of another one
     for t in re.findall(r"\\[a-zA-Z]+|\\.|[^\s\\]", tex, re.S):
         if t == "{":
-            open_boxes.append(fractions)
+            boxes.append(fractions)
             fractions = []
         elif t == "}":
-            if open_boxes:
-                fractions = open_boxes.pop()
+            if boxes:
+                fractions = boxes.pop()
                 part()
         elif t in ("\\frac", "\\dfrac", "\\tfrac"):
             fractions.append(2)
-        elif t[0] == "\\" and t[1:] in QUIET or t in "()" or t[0] == "\\" and not t[1].isalpha():
+        elif t[0] == "\\" and t[1:] in QUIET or t in "()$" or t[0] == "\\" and t != "\\|" and not t[1].isalpha():
             pass
         else:
-            out.append(SAME.get(t[1:], t[1:]) if t[0] == "\\" else t)
+            t = plain(SAME.get(t[1:], t[1:]) if t[0] == "\\" else t)
+            if t[:1] == "'" and out and out[-1] == "^":
+                out.pop()
+            out.append(t)
             part()
-    return "".join(out).lower()
+    starts, n = set(), 0
+    for t in out:
+        starts.add(n)
+        n += len(t)
+    return "".join(out), starts
 
 
 def words(q):
-    """What someone looks for: every word must be there, as it is in names and text, or as math."""
-    return [(w.lower(), typed(w)) for w in q.split()]
+    """What someone looks for, in one or two ways: every word must be there, as it is in names and text, or as math. hat x is also xhat, as formulas have it here."""
+    other = re.sub(r"(?<![a-zA-Z])(bar|hat|tilde)(?: +|\()([a-zA-Z]+)\)?", r"\2\1", q)
+    return [every(q)] + ([every(other)] if other != q else [])
+
+
+def every(q):
+    out = []
+    for w in q.split():
+        math = re.sub(r"norm\(([^()]*)\)", r"||\1||", re.sub(r"abs\(([^()]*)\)", r"|\1|", w))
+        math = re.sub("^grad|(?<![a-z])grad", "nabla", typed(math)[0])
+        if math or not re.fullmatch(r"[(){}$\\]+", w):
+            out.append((plain(w), math))
+    return out
 
 
 def searchable(cells):
-    """[(type, what is shown, its words, its math)], one for each formula and each paragraph."""
+    """[(type, what is shown, its words, its formulas)], one for each formula and each paragraph."""
     out = []
     for c in cells:
         if c["type"] == "math":
             if c["latex"].strip():
-                out.append(("math", c["latex"], "", typed(c["latex"])))
+                out.append(("math", c["latex"], "", [typed(c["latex"])]))
         else:
             for part in re.split(r"\n\s*\n", c["text"]):
                 if part.strip():
-                    out.append((c["type"], part.strip(), IN_TEXT.sub(" ", part).lower(), "\n".join(typed(m[1] or m[2] or m[3]) for m in IN_TEXT.finditer(part))))
+                    text, math = split(part)
+                    out.append((c["type"], part.strip(), plain(text), [typed(x) for x in math]))
     return out
 
 
-def find(want, name, parts):
-    """None when a word is missing. Otherwise the place to show: the first one with all the words that the name lacks, or else with one of them."""
-    name = name.lower()
-    left = [w for w in want if w[0] not in name]
+def has(part, word):
+    text, math = word
+    if text in part[2]:
+        return True
+    for s, starts in part[3] if math else ():       # not in the middle of a name: eta is not in theta
+        i = s.find(math)
+        while i >= 0:
+            if i in starts:
+                return True
+            i = s.find(math, i + 1)
+    return False
 
-    def has(p, w):
-        return w[0] in p[2] or bool(w[1]) and w[1] in p[3]
+
+def find(ways, name, parts):
+    return next((hit for hit in (look(want, name, parts) for want in ways) if hit is not None), None)
+
+
+def look(want, name, parts):
+    """None when a word is missing. Otherwise the place to show: the first one with all the words that the name lacks, or else with one of them."""
+    name = plain(name)
+    left = [w for w in want if w[0] not in name]
     if not all(any(has(p, w) for p in parts) for w in left):
         return None
     best = next((p for p in parts if left and all(has(p, w) for w in left)), None) or next((p for p in parts if any(has(p, w) for w in left)), None)

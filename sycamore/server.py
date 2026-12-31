@@ -202,7 +202,7 @@ class Library:
             words = (blocks or [re.sub(r"^#+ ", "", t.strip()) for t in prose] or [""])[0][:400]
             tex = [c["latex"] for c in cells if c["type"] == "math" and c["latex"].strip()][:3]
             created = datetime.fromisoformat(nb["metadata"]["sycamore"]["created"]).timestamp()
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             pass                                    # made elsewhere, or before December 29, 2026
         self.known[p] = (st.st_mtime_ns, st.st_size), (created, words, tex, parts)
         return created, words, tex, parts
@@ -246,7 +246,7 @@ class Library:
         want, out = wanted(q), {}
         for name, p in self.paths(self.opened()).items():
             try:
-                if (hit := find(want, name.rpartition("/")[2], self.about(p)[3])) is not None:
+                if (hit := find(want, name, self.about(p)[3])) is not None:
                     out[name] = hit
             except OSError:
                 pass
@@ -384,20 +384,21 @@ class Handler(BaseHTTPRequestHandler):
                     p = sheet_path(name)
                     if not p.exists():
                         raise ValueError(f"There is no sheet called {name}.")
-                    text = p.read_text()
+                    text = p.read_bytes()
                     try:                            # it is a sheet of its own, made now
                         nb = json.loads(text)
                         nb["metadata"]["sycamore"]["created"] = datetime.now().astimezone().isoformat(timespec="seconds")
-                        text = json.dumps(nb, indent=1, ensure_ascii=False)
-                    except (ValueError, KeyError, TypeError):
+                        text = json.dumps(nb, indent=1, ensure_ascii=False).encode()
+                    except (ValueError, KeyError, TypeError, RecursionError):       # damaged: as it is
                         pass
                     folder, slash, base = name.rpartition("/")
                     to, k = f"{folder}{slash}{base[:110]} copy", 2
-                    while (q := p.with_name(to.rpartition("/")[2] + END)).exists():
+                    while os.path.lexists(q := p.with_name(to.rpartition("/")[2] + END)):
                         to, k = f"{folder}{slash}{base[:110]} copy {k}", k + 1
                     tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
                     try:
-                        tmp.write_text(text)
+                        tmp.write_bytes(text)
+                        tmp.chmod(p.stat().st_mode & 0o777)
                         os.replace(tmp, q)
                     finally:
                         tmp.unlink(missing_ok=True)

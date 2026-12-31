@@ -887,12 +887,12 @@ async function library() {
   if (name && !await leave()) return stay();
   visit++; turn++; clearTimeout(saveTimer); name = ''; cells = []; last = anchor = null; mode = 'command'; dirty = touched = false; view.clear(); $('#sheet').replaceChildren(); endDrag(); forget(); renaming = false; gone = []; showGone();
   document.body.dataset.page = 'library'; document.title = 'Sycamore'; if (location.hash) history.pushState(null, '', '/'); say(''); $('#find').value = '';
-  await refresh(); scrollTo(0, 0); $('#library tbody a')?.focus({preventScroll: true});
+  await refresh(); scrollTo(0, 0); if (document.activeElement !== $('#find')) $('#library tbody a')?.focus({preventScroll: true});      // someone may be looking for a sheet already
 }
 async function refresh() {
   try { const j = await (await api('/api/sheets')).json(); items = j.items ?? []; if (j.error) { $('#library table').hidden = $('#none').hidden = true; return say(j.error); } } catch { again(); return say('The Sycamore server is not running.'); }
   if (/not running/.test($('#status').textContent)) say('');
-  if (!name) { rows(); look(); }
+  if (!name) { rows(); look(0); }
 }
 function when(s) {
   if (!s) return '';
@@ -914,7 +914,7 @@ function renameRow(n) {
     busy = true;
     const to = field.value.trim(), wrong = keep && to && to !== short(n) ? await setName(n, to) : '', now = keep && to && !wrong ? within(n) + to : n;
     if (wrong && !left) { busy = false; why.textContent = wrong; return field.focus(); }
-    renaming = false; await refresh(); say(wrong || (now === n ? '' : `Renamed to ${short(now)}`));
+    renaming = false; await refresh(); if (!left) await looked(); say(wrong || (now === n ? '' : `Renamed to ${short(now)}`));
     if (!left) pickRow(now);
   };
   field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end(e.key === 'Enter'); } };
@@ -935,12 +935,12 @@ async function deleteRow(n) {
   } finally { deleting = false; lastGone = performance.now(); }
 }
 async function duplicateRow(n) {
-  if (renaming || deleting) return;
+  if (renaming || deleting || performance.now() - lastGone < 600) return;      // not twice, and not the next row
   deleting = true;
   try {
     const mine = visit; let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
     if (mine !== visit) return;
-    await refresh(); if (mine !== visit) return;
+    await refresh(); await looked(); if (mine !== visit) return;
     say(`The copy is called ${short(j.name)}`); pickRow(j.name);
   } finally { deleting = false; lastGone = performance.now(); }
 }
@@ -952,29 +952,31 @@ async function undelete() {
     if (!r) return say('Not undone: no answer from the server.');
     gone = gone.filter(y => y !== x); showGone();      // also when it cannot come back, so that the ones before it can
     if (!r.ok) { const {error} = await r.json(); return say(x.kept ? `${error.replace(/^\[Errno.*/, 'Not undone.')} The deleted one stays in the folder Deleted as ${x.kept}.` : error); }
-    await refresh(); say(`${short(x.name)} is back`); pickRow(x.name);
+    await refresh(); await looked(); say(`${short(x.name)} is back`); pickRow(x.name);
   } finally { deleting = false; }
 }
 $('#undelete').onclick = undelete;
-const pickRow = n => [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n)?.focus({preventScroll: true});
-let found = {q: '', at: {}}, looking = Promise.resolve(), pause;
+const pickRow = (n, show = true) => { const a = [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n); a?.focus({preventScroll: true}); if (show) a?.closest('tr').scrollIntoView({block: 'nearest'}); };
+let found = {q: '', at: {}}, looking = Promise.resolve(), pause, finish = () => {};
+const small = t => { try { return tex(strip(t), true); } catch { return esc(t); } };      // MathLive throws an error for a link it does not like
 function rows() {
   if (renaming) return;
   const q = $('#find').value.trim().toLowerCase(), {by, down} = order, names = new Intl.Collator('en', {numeric: true, sensitivity: 'base'}).compare;
-  const inside = found.q === q ? found.at : {}, hits = items.filter(x => inside[x.name] || q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
+  const inside = q ? found.at : {}, hits = items.filter(x => Object.hasOwn(inside, x.name) || q.split(/\s+/).every(w => (x.name + ' ' + x.words).toLowerCase().includes(w)));
   hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(short(a.name), short(b.name)) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(short(a.name), short(b.name)));      // never opened: at the end, the latest first
   const had = document.activeElement?.dataset?.name;
   $('#library tbody').replaceChildren(...hits.map(x => {
-    const tr = document.createElement('tr'), at = inside[x.name], about = at?.type === 'math' ? tex(strip(at.text), true) : at?.type ? prose(at.text) : x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
+    const tr = document.createElement('tr'), at = Object.hasOwn(inside, x.name) && inside[x.name], about = at?.type === 'math' ? small(at.text) : at?.type ? prose(at.text) : x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${small(t)}</span>`).join('');
     tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<div class="about">${about}</div><span class="acts"><button class="rename" title="F2">Rename</button><button class="duplicate" title="Command+D">Duplicate</button><button class="delete" title="${x.name[0] === '/' ? 'Command+Delete: take it off this list. The file stays where it is' : 'Command+Delete: move it to the folder Deleted, next to your sheets'}">${x.name[0] === '/' ? 'Remove' : 'Delete'}</button></span></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
+    tr.querySelector('.acts').onmousedown = e => e.preventDefault();      // the chosen row stays chosen
     tr.querySelector('.rename').onclick = () => renameRow(x.name); tr.querySelector('.duplicate').onclick = () => duplicateRow(x.name); tr.querySelector('.delete').onclick = () => { if (performance.now() - lastGone > 600) deleteRow(x.name); };      // not the second half of a double click, which would hit the next row
-    tr.onclick = e => { if (!e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
+    tr.onclick = e => { if (performance.now() - lastGone > 600 && !e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
     return tr;
   }));
-  if (had) pickRow(had);
+  if (had) pickRow(had, false);
   for (const th of document.querySelectorAll('#library th')) th.ariaSort = th.dataset.by === by ? (down ? 'descending' : 'ascending') : 'none';
   $('#library table').hidden = !hits.length; $('#none').hidden = !!hits.length;
-  $('#none').textContent = items.length ? found.q === q ? 'No sheet has that in its name, its text, or its math.' : 'Looking inside the sheets…' : 'There are no sheets yet. New sheet starts one.';
+  $('#none').textContent = items.length ? found.q !== q ? 'Looking inside the sheets…' : found.failed ? 'No sheet has that in its name or its first words. The server does not answer, so the rest was not looked at.' : 'No sheet has that in its name, its text, or its math.' : 'There are no sheets yet. New sheet starts one.';
 }
 function libraryKey(e) {
   if (withCommand(e) && !$('#keys').open && !renaming && document.activeElement !== $('#find')) {
@@ -989,20 +991,22 @@ function libraryKey(e) {
   if (e.key === 'ArrowDown' || e.key === 'j' && !finding) go(Math.min(at + 1, links.length - 1));
   else if (e.key === 'ArrowUp' || e.key === 'k' && !finding) go(at - 1);
   else if (e.key === 'F2' && links[at]) { e.preventDefault(); renameRow(links[at].dataset.name); }
-  else if (finding && e.key === 'Enter') { const mine = visit, first = () => document.querySelector('#library tbody a'); links[0] ? links[0].click() : looking.then(() => mine === visit && document.activeElement === $('#find') && first()?.click()); }
+  else if (finding && e.key === 'Enter') { const mine = visit, q = sought(); if (found.q !== q) look(0); looked().then(() => { if (mine === visit && document.activeElement === $('#find') && sought() === q) document.querySelector('#library tbody a')?.click(); }); }
   else if (finding && e.key === 'Escape') { $('#find').value = ''; rows(); go(0); }
   else if (!finding && (e.key === 'f' || e.key === '/')) { e.preventDefault(); $('#find').select(); }
   else if (!finding && e.key === 'h') $('#keys').showModal();
 }
-// Names and first words are found at once. The server looks through the rest.
-function look() {
-  const q = $('#find').value.trim().toLowerCase(); clearTimeout(pause); if (!q) return;
-  looking = new Promise(done => { pause = setTimeout(async () => {
-    let at = {}; try { const r = await api('/api/find', {q}); if (r.ok) at = (await r.json()).found; } catch {}      // refresh says when the server is not running
-    if (!name && $('#find').value.trim().toLowerCase() === q) { found = {q, at}; rows(); }
+// Names and first words are found at once. The server looks through the rest, and what it found last stays until it answers.
+const sought = () => $('#find').value.trim().toLowerCase();
+function look(wait = 120) {
+  const q = sought(); clearTimeout(pause); finish(); if (!q) { found = {q, at: {}}; return; }
+  looking = new Promise(done => { finish = done; pause = setTimeout(async () => {
+    let at = {}, failed = true; try { const r = await api('/api/find', {q}); if (r.ok) { at = (await r.json()).found; failed = false; } } catch {}
+    if (!name && sought() === q) { found = {q, at, failed}; rows(); }
     done();
-  }, 120); });
+  }, wait); });
 }
+async function looked() { let l; do await (l = looking); while (l !== looking); }
 $('#find').oninput = () => { rows(); look(); };
 for (const th of document.querySelectorAll('#library th')) th.onclick = () => { const by = th.dataset.by; order = {by, down: order.by === by ? !order.down : by !== 'name'}; sessionStorage.order = JSON.stringify(order); rows(); };
 $('#home').onclick = e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); library(); };
