@@ -32,7 +32,7 @@ def differs(val,low=.01):
     """True when the sides differ at one of many points with positive x and y, where every root and logarithm of a real name has a value, or also negative ones; None when nothing could be computed."""
     seen=None
     for _ in range(300):
-        s=R.choice((1,4)); c=lambda:complex(R.uniform(-s,s),R.uniform(-s,s))
+        s=R.choice((1,4,60)); c=lambda:complex(R.uniform(-s,s),R.uniform(-s,s))
         try: u,v=val(dict(z=c(),w=c(),x=R.uniform(low,2*s),y=R.uniform(low,2*s)))
         except (OverflowError,ZeroDivisionError,ValueError): continue
         if max(abs(u),abs(v))>1e8: continue

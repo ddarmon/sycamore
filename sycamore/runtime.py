@@ -1595,6 +1595,8 @@ def norm(a, kind=None):
         return sp.Integer(0)
     if isinstance(a, Flex) or 1 not in a.shape and kind != "F":
         raise MathError("Say which matrix norm you mean, such as ‖A‖ with subscript F.")
+    if isinstance(a, Mat) and any(unreal(k) for _, k in ((w, k) for k, w in a.list())):
+        raise MathError("I know the norm of a vector or matrix with complex entries only when its size is a number.")
     if kind in (None, "2", "F"):
         if is_mat(a):
             return sp.sqrt(sum(sp.Abs(x)**2 if unreal(x) else x**2 for x in a))
@@ -2343,6 +2345,8 @@ def settle(e):
 
 
 def integral(f, name, lo, hi):
+    if any(unreal(q) for q in (lo, hi)) and kinked(f, 1):
+        raise MathError("I can integrate between complex numbers only a formula without absolute values.")
     out = integral_(f, name, lo, hi)
     if not isinstance(out, sp.Basic) or is_any(out):
         return out
@@ -2705,6 +2709,8 @@ def limit(f, name, to, side="+-"):
     to = sp.sympify(scalar(to, "A limit"))
     x = sp.Dummy(name, real=True)
     body = visible(sp.sympify(scalar(f(x), "A limit")), x, "take a limit")
+    if unreal(to) and kinked(f, 1):
+        raise MathError("I can take a limit at a complex number only of a formula without absolute values.")
     if to.is_infinite:
         return one_limit(body, x, to, "+")
     if side != "+-":
@@ -3009,8 +3015,25 @@ def diff1(e, v):
     return by_name(e, v)
 
 
+KINKED = (sp.Abs, sp.sign, sp.Max, sp.Min, sp.re, sp.im, sp.arg, sp.conjugate)
+
+
+def kinked(f, n):
+    """Does the function f of n numbers have an absolute value or the like in it? For a real x, |x|^2 would be x^2 at once."""
+    g = f(*[sp.Dummy() for _ in range(n)])
+    return any(isinstance(e, sp.Basic) and e.has(*KINKED) for e in (g if is_mat(g) else [g]))
+
+
+def smooth_in(e, v):
+    """|z| has no derivative as a function of a complex number z."""
+    if any(q.has(v) for q in sp.sympify(e).atoms(*KINKED)):
+        raise MathError(f"This has an absolute value or the like in it, so it has no derivative by the complex number ${tex(v)}$.")
+
+
 def diff_(e, v):
     """The derivative, where the square of the indicator of x > 0 is the indicator, and δ(x) max(x, 0) is 0."""
+    if type(v) is sp.Symbol and v.is_real is None:
+        smooth_in(e, v)
     d = sp.diff(e, v)
     SLOPES.update(u for s in d.atoms(sp.sign) - e.atoms(sp.sign) for u in (s.args[0], -s.args[0]))
     if not d.has(sp.Heaviside, sp.DiracDelta):
@@ -3231,6 +3254,8 @@ def deriv(f, *vs):
     if any(len(v) > 3 for v in vs):
         return deriv_square(f, vs)
     us = [sp.Symbol(name + "\u2009" * (i + 1), real=True) for i, (_, _, name) in enumerate(vs)]       # names nobody can type, so that at() finds them inside atoms too
+    if any(not is_any(v[0]) and unreal(sp.sympify(v[0])) for v in vs) and kinked(f, len(vs)):
+        raise MathError("This function has an absolute value or the like in it, so it has no derivative at complex numbers.")
     d = diff(f(*us), *[(u, n) for u, (_, n, _) in zip(us, vs)])
     EASY.append(1)
     try:
@@ -4215,6 +4240,8 @@ def cov(a, b, apart=(), given=(), on=()):
     a, b = tidy(a), tidy(b)
     real_only(a)
     real_only(b)
+    if complex_names(a) | complex_names(b) or any(isinstance(x, sp.Basic) and x.has(sp.I) for x in (a, b)):
+        raise MathError("I know variances and covariances only for real numbers.")
     if on:
         ys, values = conditions(on)
         return put_values(ccov(sp.sympify(scalar(a, "A conditional covariance")), sp.sympify(scalar(b, "A conditional covariance")), ys, frozenset(map(frozenset, apart))), values, apart)
@@ -5593,6 +5620,8 @@ def system(es, vs):
 
 def okay(v, x):
     """Can the name v have the value x?"""
+    if type(v) is sp.Symbol and v.is_real is None:  # ℂ
+        return not x.has(sp.zoo, sp.nan, sp.oo, -sp.oo)
     if x.is_number:
         if x.is_real is False or x.is_real is None and not x.is_infinite and digits60(x) is None:
             return False
@@ -6314,12 +6343,42 @@ def verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         TESTING.pop()
 
 
+NOT_COMPLEX = "I cannot compare complex numbers in a line of this kind."
+
+
+def complex_names(x):
+    """The names declared with ℂ anywhere in x: also in a vector, an expected value, the variable of a derivative, or the constant of an integral."""
+    out, seen, todo = set(), set(), [x]
+    while todo:
+        q = todo.pop()
+        if isinstance(q, (Mat, Letter, Flex)):
+            todo += symbols(q)
+        elif is_mat(q) or isinstance(q, (tuple, list, set, frozenset)):
+            todo += list(q)
+        elif isinstance(q, sp.Basic) and q not in seen:
+            seen.add(q)
+            if type(q) is sp.Symbol and q.is_real is None:
+                out.add(q)
+            elif isinstance(q, sp.Indexed):
+                out |= {q} if q.is_real is None else set()
+                todo += q.indices
+            else:
+                todo += [*q.args, getattr(q, "word", ()) if isinstance(q, Atom) else (), getattr(q, "law", ()) or (), getattr(q, "over", ())]
+    return out
+
+
 def in_halves(a, b, given, where):
     """Every name z declared with ℂ becomes Re z + i Im z, so that all names are real numbers."""
     parts = [sp.sympify(e) for x in (a, b) if not is_any(x) or is_mat(x) for e in (x if is_mat(x) else [x])]
     new = {q: sp.Symbol(HALVES[0] + q.name, real=True) + sp.I * sp.Symbol(HALVES[1] + q.name, real=True) for e in parts for q in loose(e) if type(q) is sp.Symbol and q.is_real is None}
     new |= {q: sp.IndexedBase(HALVES[0] + q.base.label.name, real=True)[q.indices] + sp.I * sp.IndexedBase(HALVES[1] + q.base.label.name, real=True)[q.indices] for e in parts for q in e.atoms(sp.Indexed) if q.is_real is None}
+    if any(q in complex_names(t.args[1:]) for e in parts for t in e.atoms(sp.Derivative, sp.Integral, sp.Subs) for q in new) or any(complex_names(x) - set(new) for x in (a, b)):
+        return a, b, given, where                   # a derivative by z, or the z in E[zX]: all of it stays as it is
     put = lambda x: x.applyfunc(put) if is_mat(x) else x.xreplace(new).replace(sp.Abs, sp.Abs) if new and isinstance(x, sp.Basic) else x
+    for e in parts:
+        for q in e.atoms(sp.sign) - steps(e):       # a typed sgn(z) stays one
+            u = put(q.args[0])
+            TYPED.update((u, -u))
     return put(a), put(b), [put(g) for g in given], [(k, put(w)) for k, w in where]
 
 
@@ -6339,16 +6398,22 @@ def told_apart(a, b, given, where):
         return None
     needs = [e for e, _ in demands(a) | demands(b) if not unreal(e) and not any(label(q) or isinstance(q, sp.Dummy) for q in e.free_symbols)]      # √x and ln x mean that x is not negative, as everywhere else
     must = [("least", e) for e in needs] + [("least", g) for g in given] + list(where)
-    rng, start = random.Random(7), time.monotonic()
+    rng, start, met, other = random.Random(7), time.monotonic(), False, None
+    everything = {s.name for x in [a, b] for s in loose(x)}
     for t in range(16 if any(loose(x) | functions(x).keys() for x in (a, b)) else 1):
         if time.monotonic() - start > 5:
             break
+        PIN.clear()
+        PIN.update({n: sp.Integer(0) for n in everything if t == 5 or n.startswith(HALVES)} if t in (3, 5) else {})
         got = within(3, lambda: example([a, b, *[w for _, w in must]], t, rng))
+        PIN.clear()
         if not got:
             continue
         point, funs, sides = got
-        if any(suits(k, w) is False for (k, _), w in zip(must, sides[2:])):
+        broken = [q for (k, q), w in zip(must, sides[2:]) if suits(k, w) is False]
+        if any(q not in needs for q in broken):
             continue
+        met = met or not broken and t not in (3, 4, 5)
         for x, y in zip(*sides[:2]) if is_mat(sides[0]) else [sides[:2]]:
             d = sp.sympify(x - y)
             if not d.is_number or d.has(sp.oo, sp.zoo, sp.nan):
@@ -6357,7 +6422,10 @@ def told_apart(a, b, given, where):
             if u is None or v is None or abs(sp.N(u - v, 15)) < 1e-15 * (1 + abs(sp.N(u, 15))):       # nothing to find here, and to be certain that a difference is 0 takes long
                 continue
             if any(within(2, lambda: compare(q, 0)) in (1, -1) for q in within(2, d.as_real_imag, ())):
-                return story(point, funs, sides[:2], "=")
+                if not broken:
+                    return story(point, funs, sides[:2], "=")
+                other = other or (point, funs, sides[:2])
+    return story(*other, "=") if other and not met else None       # √x and √(-x): x cannot satisfy both, so these are principal values
 
 
 def verdict_(a, b, rel, digits, given, where, equal):
@@ -6365,13 +6433,29 @@ def verdict_(a, b, rel, digits, given, where, equal):
         return near(a, b, digits)
     a, b = fit(a, b)
     one_range(a, b)
-    if any(unreal(e) for x in (a, b) for e in (x if is_mat(x) else [x])):
+    equal = [q for q in equal if about(q[1], a) or about(q[1], b)]
+    zs = complex_names(a) | complex_names(b)
+    if zs or any(unreal(e) for x in (a, b) for e in (x if is_mat(x) else [x])):
+        if rel == "=" and any(isinstance(x, sp.Basic) and x.has(Constant) for x in (a, b)):
+            return plain_verdict(a, b)              # it asks about the derivative, which comes back here
+        if zs and equal:
+            new = [x if isinstance(x, Flex) else knowing(x, equal) for x in (a, b)]
+            if verdict(*new, rel, digits, given, where)["status"] == "true":
+                return dict(status="true", note="This uses " + " and ".join(f"${tex(l)}={tex(c)}$" for _, l, c in equal) + ", from above.")
+            return dict(status="open", note=NOT_COMPLEX)
         a, b, given, where = in_halves(a, b, given, where)
+        if complex_names(a) | complex_names(b):     # some of them are where they cannot be split
+            d = add(a, b, -1) if rel == "=" else None
+            same_ = d is not None and (not d.terms if isinstance(d, Mat) else all(grow(e) == 0 for e in (d if is_mat(d) else [d])) if not isinstance(d, (Flex, Ones)) else False)
+            return dict(status="true") if same_ else dict(status="open", note=NOT_COMPLEX)
         if rel in ("<", ">", r"\leq", r"\geq"):
             a, b = (real_side(x) for x in (a, b))
-        elif rel == "=" and (point := told_apart(a, b, given, where)):       # before any algebra, which is made for real numbers
-            return dict(status="false", tex=point)
-    equal = [q for q in equal if about(q[1], a) or about(q[1], b)]
+        elif rel == "=" and not equal:
+            start = time.monotonic()
+            if point := told_apart(a, b, given, where):       # before any algebra, which is made for real numbers
+                return dict(status="false", tex=point)
+            if zs and time.monotonic() - start > 4:           # the rest would take longer still
+                return dict(status="true") if not is_any(a) and grow(a - b) == 0 else dict(status="open", note="I could not decide this one.")
     if equal and not (is_any(a) != is_any(b) or is_any(a) and not isinstance(a, Flex) and not isinstance(b, Flex) and a.shape != b.shape):
         got = verdict(a, b, rel, digits, given, where) if len(equal) and rel == "=" and not is_any(a) and grow(a - b) == 0 else None
         if got and got["status"] == "true":

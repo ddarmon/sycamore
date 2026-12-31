@@ -483,7 +483,9 @@ class Gen:
             self.stack.pop()
 
     def symbol(self, n, assume="real=True"):
-        py = self.pyname(n)
+        py, m = self.pyname(n), re.fullmatch(r"\\bar\{(.*)\}|(.*)\^\{\*\}", self.tex(n))
+        if m and any(d.kind == "name" and getattr(d, "assume", None) == "" and d.tex == (m[1] or m[2]) for d in self.env.defs.values()):
+            raise MathError(f"I do not know complex conjugates yet. For $z\\bar{{z}}$, write $|z|^2$.")
         self.syms[py] = f"{py} = sp.Symbol({self.tex(n)!r}{', ' + assume if assume else ''})"
         return py
 

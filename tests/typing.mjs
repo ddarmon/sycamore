@@ -474,6 +474,9 @@ A_ii^2 => A_{ii}^2
 Sigma_ii => \Sigma_{ii}
 sum_i=1^n A_ii => \sum_{i=1}^nA_{ii}
 A_iij => A_{iij}
+z^2|_z=ii => z^2|_{z=\imaginaryI}
+int_ii^1 z dz => \int_{\imaginaryI}^1zdz
+lim_z->ii z^2 => \lim_{z\to\imaginaryI}z^2
 2pii => 2\pi i
 phii => \phi i
 X_i iid N(0,ii) => X_i\overset{iid}{\sim}N(0,\imaginaryI)
