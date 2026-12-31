@@ -1,4 +1,5 @@
 """Local web server: serves the page, evaluates sheets, and saves them. Listens on this computer only."""
+import contextlib
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .codegen import compile_sheet
+from .find import find, searchable, words as wanted
 from .notebook import from_notebook, readable, to_notebook
 from .substitution import substituted
 
@@ -187,23 +189,24 @@ class Library:
         self.lock, self.known = threading.Lock(), {}
 
     def about(self, p):
-        """(when it was created, its first words, its first formulas)"""
+        """(when it was created, its first words, its first formulas, what can be found in it)"""
         st = p.stat()
         if (hit := self.known.get(p)) and hit[0] == (st.st_mtime_ns, st.st_size):
             return hit[1]
-        created, words, tex = min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime)), "", []
+        created, words, tex, parts = min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime)), "", [], []
         try:
             nb = json.loads(p.read_text())
             cells = from_notebook(nb)
+            parts = searchable(cells)
             prose = [c["text"] for c in cells if c["type"] == "text"]
             blocks = [b.strip() for t in prose for b in re.split(r"\n\s*\n", re.sub(r"(?m)^#+ .*$", "\n", t)) if b.strip()]
             words = (blocks or [re.sub(r"^#+ ", "", t.strip()) for t in prose] or [""])[0][:400]
             tex = [c["latex"] for c in cells if c["type"] == "math" and c["latex"].strip()][:3]
             created = datetime.fromisoformat(nb["metadata"]["sycamore"]["created"]).timestamp()
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             pass                                    # made elsewhere, or before December 29, 2026
-        self.known[p] = (st.st_mtime_ns, st.st_size), (created, words, tex)
-        return created, words, tex
+        self.known[p] = (st.st_mtime_ns, st.st_size), (created, words, tex, parts)
+        return created, words, tex, parts
 
     def opened(self):
         try:
@@ -235,13 +238,27 @@ class Library:
         except OSError:                             # the sheet has been moved all the same
             pass
 
+    def paths(self, opened):
+        here = {p.stem: p for p in SHEETS.glob("*" + END) if p.name[0] != "."}
+        return {**here, **{k: Path(k + END) for k in opened if k[0] == "/"}}      # and those opened from elsewhere
+
+    def find(self, q):
+        """The sheets that have all these words in their names, text, or math, each with the first place that has them."""
+        want, out = wanted(q), {}
+        for name, p in self.paths(self.opened()).items():
+            try:
+                if (hit := find(want, name, self.about(p)[3])) is not None:
+                    out[name] = hit
+            except OSError:
+                pass
+        return out
+
     def items(self):
         ready()
         opened, out = self.opened(), []
-        here = {p.stem: p for p in SHEETS.glob("*" + END) if p.name[0] != "."}
-        for name, p in {**here, **{k: Path(k + END) for k in opened if k[0] == "/"}}.items():      # and those opened from elsewhere
+        for name, p in self.paths(opened).items():
             try:
-                created, words, tex = self.about(p)
+                created, words, tex, _ = self.about(p)
                 out.append(dict(name=name, place=place(p), modified=p.stat().st_mtime, created=created, opened=opened.get(name), words=words, tex=tex))
             except OSError:                         # renamed or deleted a moment ago
                 pass
@@ -360,6 +377,35 @@ class Handler(BaseHTTPRequestHandler):
                         os.rename(p, q)
                         LIBRARY.touch(b["to"], b["name"])
                 return self.send({"ok": True})
+            if self.path == "/api/find":
+                return self.send({"found": LIBRARY.find(str(b["q"])[:400])})
+            if self.path == "/api/duplicate":
+                name = b["name"]
+                with SAVING:
+                    p = sheet_path(name)
+                    if not p.exists():
+                        raise ValueError(f"There is no sheet called {name}.")
+                    text = p.read_bytes()
+                    try:                            # it is a sheet of its own, made now
+                        nb = json.loads(text)
+                        nb["metadata"]["sycamore"]["created"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                        text = json.dumps(nb, indent=1, ensure_ascii=False).encode()
+                    except (ValueError, KeyError, TypeError, RecursionError):       # damaged: as it is
+                        pass
+                    folder, slash, base = name.rpartition("/")
+                    to, k = f"{folder}{slash}{base[:110]} copy", 2
+                    while os.path.lexists(q := p.with_name(to.rpartition("/")[2] + END)):
+                        to, k = f"{folder}{slash}{base[:110]} copy {k}", k + 1
+                    tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
+                    try:
+                        tmp.write_bytes(text)
+                        with contextlib.suppress(OSError):              # not every disk has permissions
+                            tmp.chmod(p.stat().st_mode & 0o777)
+                        os.replace(tmp, q)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+                    LIBRARY.touch(to)               # so that it is at the top of the list
+                return self.send({"name": to})
             if self.path == "/api/delete":
                 name, kept = b["name"], ""
                 with SAVING:

@@ -34,7 +34,7 @@ if [ "${PART:-math}" = math ]; then
   wait $W; W=; for k in $(seq 0 $((parts - 1))); do run numbers$k "$PY" tests/substituted.py $k $parts; done
 fi
 if [ "${PART:-rest}" = rest ]; then
-  run hosts "$PY" tests/hosts.py; run contained "$PY" tests/contained.py; run hidden "$PY" tests/hidden.py
+  run finding "$PY" tests/finding.py; run hosts "$PY" tests/hosts.py; run contained "$PY" tests/contained.py; run hidden "$PY" tests/hidden.py
   "$PY" tests/examples.py "$T/nb" > /dev/null
   run jupyter bash -c "cd '$T/nb' && for f in *.sycamore; do mv \"\$f\" \"\${f%.sycamore}.ipynb\"; done && uvx --quiet --from nbconvert --with ipykernel --with sympy==1.14.0 jupyter-nbconvert --to notebook --execute --output-dir out Example*.ipynb"
 fi
