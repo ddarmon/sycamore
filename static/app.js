@@ -31,7 +31,7 @@ function fit(el, latex) {
   }
   if (parts.length > 1) { el.classList.add('wrap'); el.innerHTML = parts.map((p, i) => `<span>${tex(i ? p.replace(/^[-+]/, '$&\\;') : p)}</span>`).join(' '); }
 }
-const tex = (s, inline) => convertLatexToMarkup(s, {defaultMode: inline ? 'inline-math' : 'math'});
+const tex = (s, inline) => { try { return convertLatexToMarkup(s, {defaultMode: inline ? 'inline-math' : 'math'}); } catch { return `<code>${esc(s)}</code>`; } };      // MathLive throws an error for a link it does not like
 const touch = matchMedia('(hover: none) and (pointer: coarse)');
 const onMac = /Mac|iPhone|iPad/.test(navigator.platform), withCommand = e => onMac ? e.metaKey : e.ctrlKey;
 const esc = s => s.replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -907,6 +907,7 @@ let renaming = false;
 function renameRow(n) {
   const a = [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n); if (!a || renaming) return;
   const td = a.parentElement, field = Object.assign(document.createElement('input'), {className: 'newname', value: short(n), spellcheck: false, autocomplete: 'off', ariaLabel: `New name for ${short(n)}`}), why = Object.assign(document.createElement('div'), {className: 'why', role: 'alert'});
+  const mine = visit;
   renaming = true; a.replaceWith(field); td.querySelector('.acts').hidden = true; field.after(why); field.focus(); field.select();
   let busy = false;                                 // also true once it is over: taking the field away counts as leaving it
   const end = async (keep, left = false) => {
@@ -914,11 +915,15 @@ function renameRow(n) {
     busy = true;
     const to = field.value.trim(), wrong = keep && to && to !== short(n) ? await setName(n, to) : '', now = keep && to && !wrong ? within(n) + to : n;
     if (wrong && !left) { busy = false; why.textContent = wrong; return field.focus(); }
-    renaming = false; await refresh(); if (!left) await looked(); say(wrong || (now === n ? '' : `Renamed to ${short(now)}`));
-    if (!left) pickRow(now);
+    renaming = false; await relist(wrong || (now === n ? '' : `Renamed to ${short(now)}`), left ? null : now, mine);
   };
   field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end(e.key === 'Enter'); } };
   field.onblur = () => { if (document.hasFocus()) end(true, true); };      // not when another app comes to the front
+}
+// After a change: the new list, also in a search, with the row chosen, unless someone has left the list or begun to type in the Find field
+async function relist(what, n, mine, typing = document.activeElement === $('#find')) {
+  await refresh(); if (n) await looked(); if (mine !== visit) return;
+  say(what); if (n && (typing || document.activeElement !== $('#find'))) pickRow(n);
 }
 // A deleted sheet goes to the folder Deleted, so nothing is asked, and Undo brings back one after the other.
 let gone = [], deleting = false, lastGone = -Infinity;
@@ -938,27 +943,25 @@ async function duplicateRow(n) {
   if (renaming || deleting || performance.now() - lastGone < 600) return;      // not twice, and not the next row
   deleting = true;
   try {
-    const mine = visit; let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
+    const mine = visit, typing = document.activeElement === $('#find'); let j; try { const r = await api('/api/duplicate', {name: n}); j = await r.json(); if (!r.ok) throw Error(j.error); } catch (e) { await refresh(); return say(noAnswer(e) ? 'No answer from the server. Look in this list whether there is a copy.' : e.message); }
     if (mine !== visit) return;
-    await refresh(); await looked(); if (mine !== visit) return;
-    say(`The copy is called ${short(j.name)}`); pickRow(j.name);
+    await relist(`The copy is called ${short(j.name)}`, j.name, mine, typing);
   } finally { deleting = false; lastGone = performance.now(); }
 }
 async function undelete() {
   if (!gone.length || deleting) return;
   deleting = true;
   try {
-    const x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
+    const mine = visit, typing = document.activeElement === $('#find'), x = gone.at(-1), r = await api('/api/restore', x).catch(() => null);
     if (!r) return say('Not undone: no answer from the server.');
     gone = gone.filter(y => y !== x); showGone();      // also when it cannot come back, so that the ones before it can
     if (!r.ok) { const {error} = await r.json(); return say(x.kept ? `${error.replace(/^\[Errno.*/, 'Not undone.')} The deleted one stays in the folder Deleted as ${x.kept}.` : error); }
-    await refresh(); await looked(); say(`${short(x.name)} is back`); pickRow(x.name);
+    await relist(`${short(x.name)} is back`, x.name, mine, typing);
   } finally { deleting = false; }
 }
 $('#undelete').onclick = undelete;
 const pickRow = (n, show = true) => { const a = [...document.querySelectorAll('#library tbody a')].find(a => a.dataset.name === n); a?.focus({preventScroll: true}); if (show) a?.closest('tr').scrollIntoView({block: 'nearest'}); };
 let found = {q: '', at: {}}, looking = Promise.resolve(), pause, finish = () => {};
-const small = t => { try { return tex(strip(t), true); } catch { return esc(t); } };      // MathLive throws an error for a link it does not like
 function rows() {
   if (renaming) return;
   const q = $('#find').value.trim().toLowerCase(), {by, down} = order, names = new Intl.Collator('en', {numeric: true, sensitivity: 'base'}).compare;
@@ -966,9 +969,9 @@ function rows() {
   hits.sort((a, b) => by === 'name' ? (down ? -1 : 1) * names(short(a.name), short(b.name)) : !a[by] !== !b[by] ? !a[by] - !b[by] : (down ? 1 : -1) * ((b[by] ?? 0) - (a[by] ?? 0)) || b.modified - a.modified || names(short(a.name), short(b.name)));      // never opened: at the end, the latest first
   const had = document.activeElement?.dataset?.name;
   $('#library tbody').replaceChildren(...hits.map(x => {
-    const tr = document.createElement('tr'), at = Object.hasOwn(inside, x.name) && inside[x.name], about = at?.type === 'math' ? small(at.text) : at?.type ? prose(at.text) : x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${small(t)}</span>`).join('');
+    const tr = document.createElement('tr'), at = Object.hasOwn(inside, x.name) && inside[x.name], about = at?.type === 'math' ? tex(strip(at.text), true) : at?.type ? prose(at.text) : x.words ? prose(x.words.split(/\n\s*\n/)[0]) : x.tex.map(t => `<span class="piece">${tex(strip(t), true)}</span>`).join('');
     tr.innerHTML = `<td><a href="#${encodeURIComponent(x.name).replace(/'/g, '%27')}" data-name="${esc(x.name)}">${esc(short(x.name))}</a>${x.place ? `<span class="place">in ${esc(x.place)}</span>` : ''}<div class="about">${about}</div><span class="acts"><button class="rename" title="F2">Rename</button><button class="duplicate" title="Command+D">Duplicate</button><button class="delete" title="${x.name[0] === '/' ? 'Command+Delete: take it off this list. The file stays where it is' : 'Command+Delete: move it to the folder Deleted, next to your sheets'}">${x.name[0] === '/' ? 'Remove' : 'Delete'}</button></span></td>` + ['opened', 'modified', 'created'].map(k => `<td class="${k === by ? 'by' : ''}" title="${x[k] ? esc(new Date(x[k] * 1000).toLocaleString('en-US', {dateStyle: 'full', timeStyle: 'short'})) : ''}">${when(x[k]) || '<span class="never">Not yet</span>'}</td>`).join('');
-    tr.querySelector('.acts').onmousedown = e => e.preventDefault();      // the chosen row stays chosen
+    tr.querySelector('.acts').onmousedown = e => { if (!renaming) e.preventDefault(); };      // the chosen row stays chosen, and a new name being typed is kept
     tr.querySelector('.rename').onclick = () => renameRow(x.name); tr.querySelector('.duplicate').onclick = () => duplicateRow(x.name); tr.querySelector('.delete').onclick = () => { if (performance.now() - lastGone > 600) deleteRow(x.name); };      // not the second half of a double click, which would hit the next row
     tr.onclick = e => { if (performance.now() - lastGone > 600 && !e.target.closest('a, button, input') && !getSelection().toString()) open(x.name); };
     return tr;
@@ -992,7 +995,7 @@ function libraryKey(e) {
   else if (e.key === 'ArrowUp' || e.key === 'k' && !finding) go(at - 1);
   else if (e.key === 'F2' && links[at]) { e.preventDefault(); renameRow(links[at].dataset.name); }
   else if (finding && e.key === 'Enter') { const mine = visit, q = sought(); if (found.q !== q) look(0); looked().then(() => { if (mine === visit && document.activeElement === $('#find') && sought() === q) document.querySelector('#library tbody a')?.click(); }); }
-  else if (finding && e.key === 'Escape') { $('#find').value = ''; rows(); go(0); }
+  else if (finding && e.key === 'Escape') { $('#find').value = ''; look(); rows(); go(0); }
   else if (!finding && (e.key === 'f' || e.key === '/')) { e.preventDefault(); $('#find').select(); }
   else if (!finding && e.key === 'h') $('#keys').showModal();
 }

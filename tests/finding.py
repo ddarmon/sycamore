@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from sycamore.find import find, searchable, typed, words      # noqa: E402
+from sycamore.find import find, searchable, split, typed, words      # noqa: E402
 
 bad = 0
 
@@ -25,8 +25,9 @@ for q, want in (("lagrangian", "text"), ("LAGRANGIAN words", "text"), ("isn't", 
     hit = find(words(q), "My notes", searchable(more if str(want).endswith("2") else cells))
     check(f"find {q}", 0 if hit is None else hit.get("type"), want.rstrip("2") if want else want)
 t = time.time()
+check("formulas side by side", split("a $x$$y$ words $z$ and \\(w\\) $$v$$ $5"), ("a    words   and     $5", ["x", "y", "z", "w", "v"]))
 check("find eta, not in theta", find(words("eta"), "", searchable(more[2:])), None)
-for x in ("{" * 50000, "\\frac{1}{2}" * 10000, "\\frac" * 50000, "$" * 50001, "\\(" * 20000, "\\bar{" * 20000, "a$" * 50001):
+for x in ("{" * 50000, "\\frac{1}{2}" * 10000, "\\frac" * 50000, "$" * 50001, "\\(" * 20000, "\\bar{" * 20000, "a$" * 50001, "a" + "\u0315\u0300" * 50000):
     typed(x), searchable([{"type": "text", "text": x}])
 check("long and broken input is no problem", time.time() - t < 5, True)
 print(f"{bad} FAILED" if bad else "ALL PASS")

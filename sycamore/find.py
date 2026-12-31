@@ -10,26 +10,29 @@ SAME = {"leq": "<=", "le": "<=", "geq": ">=", "ge": ">=", "neq": "!=", "ne": "!=
 QUIET = {"lbrace", "rbrace", "left", "right", "Bigr", "Bigl", "bigr", "bigl", "mathbf", "boldsymbol", "bm", "mathrm", "mathsf", "operatorname", "text", "quad", "qquad", "placeholder", "limits", "displaystyle"}
 
 
+OPENS = re.compile(r"\$\$?|\\[(\[]")
+
+
 def split(text):
     """(the words, [formulas]) of a paragraph. Formulas are in $ $, $$ $$, \\( \\), or \\[ \\]."""
     out, math, at, missing = [], [], 0, set()
-    for m in re.finditer(r"\$\$?|\\[(\[]", text):
-        end = {"\\(": "\\)", "\\[": "\\]"}.get(m[0], m[0])
-        if m.start() < at or end in missing:
-            continue
-        i = text.find(end, m.end())
+    m = OPENS.search(text)
+    while m:
+        end, after = {"\\(": "\\)", "\\[": "\\]"}.get(m[0], m[0]), m.end()
+        i = -1 if end in missing else text.find(end, after)
         if i < 0:
             missing.add(end)                        # there is none further down either
         elif i > m.end():
             out.append(text[at:m.start()])
             math.append(text[m.end():i])
-            at = i + len(end)
+            at = after = i + len(end)
+        m = OPENS.search(text, after)
     return " ".join([*out, text[at:]]), math
 
 
 def plain(s):
     """Small letters without accents, and Greek ones by their names."""
-    s = unicodedata.normalize("NFKD", s.translate(SIGNS))
+    s = "".join(unicodedata.normalize("NFKD", s[i:i + 1000]) for i in range(0, len(s), 1000)).translate(SIGNS)      # in pieces: a long run of accents takes very long
     return "".join(GREEK.get(c, c) for c in "".join(c for c in s if not unicodedata.combining(c)).lower())
 
 

@@ -1,4 +1,5 @@
 """Local web server: serves the page, evaluates sheets, and saves them. Listens on this computer only."""
+import contextlib
 import hashlib
 import json
 import os
@@ -398,7 +399,8 @@ class Handler(BaseHTTPRequestHandler):
                     tmp = p.with_name(f".sycamore-{secrets.token_hex(4)}.tmp")
                     try:
                         tmp.write_bytes(text)
-                        tmp.chmod(p.stat().st_mode & 0o777)
+                        with contextlib.suppress(OSError):              # not every disk has permissions
+                            tmp.chmod(p.stat().st_mode & 0o777)
                         os.replace(tmp, q)
                     finally:
                         tmp.unlink(missing_ok=True)
