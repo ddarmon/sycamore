@@ -3168,13 +3168,22 @@ def wraps(e, x):
 
 
 def straight(u, s, zero=False):
-    """Does u move along a straight line, for s > 0, that cannot cross the negative numbers without going through 0? It does as c + k·s^n where an end is a positive number, or where k is real. With zero, only when it starts at 0."""
+    """Does u move along a straight line that meets the real numbers only at p ≥ 0, or that is parallel to them? Then it cannot cross the negative numbers without going through 0. With zero, p has to be 0."""
     c, change = sp.expand(u).as_independent(s, as_Add=True)
-    parts = [q.as_independent(s, as_Add=False) for q in sp.Add.make_args(change)]
-    if len({r for _, r in parts}) > 1:
+    parts = {}
+    for q in sp.Add.make_args(change):
+        k, r = q.as_independent(s, as_Add=False)
+        if r.as_base_exp()[0] != s or not r.as_base_exp()[1].is_real:
+            return False
+        parts[r] = parts.get(r, 0) + k
+    ks = [k for k in map(grow, parts.values()) if k != 0]
+    if not zero and all(k.is_real for k in ks):
+        return True
+    real = lambda q: q.is_real or sp.cancel(sp.expand(q)).is_real
+    if not all(real(k / ks[0]) for k in ks):
         return False
-    k, (b, n) = sp.Add(*[q for q, _ in parts]), parts[0][1].as_base_exp()
-    return bool(b == s and n.is_positive and (c == 0 if zero else c.is_nonnegative or k.is_real or n == 1 and grow(c + k).is_nonnegative))
+    ends = [sp.Integer(0)] if zero else [c, grow(c + sum(ks)), c.as_independent(*c.free_symbols, as_Add=True)[0] if c.free_symbols else c]
+    return any(p.is_nonnegative and real((c - p) / ks[0]) for p in ends)
 
 
 def straight_way(body, x, lo, hi):
@@ -3192,24 +3201,37 @@ def straight_way(body, x, lo, hi):
             continue
         if isinstance(q, sp.Pow) and q.exp.is_integer:      # only where it is 0 counts, so each factor can be looked at by itself
             parts = [g for g, _ in sp.factor_list(u)[1]] if u.is_polynomial(x) else [u]
-            if not all(straight(at(g), s) or straight(at(-g), s) for g in parts if g.has(x)):
+            if not any(all(straight(at(g), s) or straight(at(-g), s) for g in gs if g.has(x)) for gs in (parts, [u])):
                 return False
         elif not straight(at(u), s, zero=isinstance(q, CUTS) and not isinstance(q, sp.log)):
             return False
     return True
 
 
+ONE_VALUED = (sp.exp, sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.sinh, sp.cosh, sp.tanh, sp.coth, sp.sech, sp.csch, sp.erf, sp.erfc, sp.erfi, sp.Si, sp.Shi, sp.fresnels, sp.fresnelc, sp.gamma)
+
+
+def branched(e):
+    """Is there a function in e that can have several branches, such as a logarithm or Ci, of something with a name in it?"""
+    return any(q.args[0].free_symbols for q in cuts_of(e)) or any(q.free_symbols and not isinstance(q, (*ONE_VALUED, *CUTS, sp.Piecewise)) for q in e.atoms(sp.Function))
+
+
 def new_cuts(body, x, lo, hi, out):
-    """Is there a root or a logarithm in the integral that can change its branch on the way? ln(1 + z) cannot. ln((1 + z)² + 1) can, and so can ln(10 + e^z)."""
-    ends = {q.args[0].xreplace({x: v}) for q in cuts_of(body) if q.has(x) for v in (lo, hi)}
-    still = {q.args[0] for q in cuts_of(body) if not q.has(x)}
-    cuts = [q for q in cuts_of(out) if (u := q.args[0]).free_symbols and u not in still and not any(grow(u - w) == 0 for w in still)]
-    for q in cuts:
+    """Can a root or a logarithm that the integral brings in change its branch on the way? ln(1 + z) cannot. ln((1 + z)² + 1) can, and so can ln(10 + e^z)."""
+    if not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+        return False                                # numbers only, which along checks
+    old = {q.args[0].xreplace({x: v}) for q in cuts_of(body) for v in (lo, hi)}
+    for q in cuts_of(out):
         u = q.args[0]
-        rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True)
-        if u not in ends and not any(grow(u - w) == 0 for w in ends) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
+        rest, terms = sp.expand(u).as_independent(*u.free_symbols, as_Add=True) if u.free_symbols else (u, sp.Integer(0))
+        if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
             return True
-    return bool(cuts) and not straight_way(body, x, lo, hi)
+    if straight_way(body, x, lo, hi):
+        return False
+    if branched(out):
+        return True
+    way = within(5, lambda: sp.integrate(body, x))  # the logarithms at the two ends can cancel, although one of them has changed its branch
+    return way is None or way.has(sp.Integral) or branched(way.xreplace({x: sp.Symbol("x")}))
 
 
 def along(body, x, lo, hi, out):
