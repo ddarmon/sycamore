@@ -212,12 +212,12 @@ class Library:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return {}
 
-    def touch(self, name, was=None):
-        """name is open now, or it is the new name of was."""
+    def touch(self, name, was=None, when=None):
+        """name is open now or was opened then, or it is the new name of was."""
         try:
             with self.lock:
                 got = self.opened()
-                got[name] = got.pop(was, None) or time.time() if was else time.time()
+                got[name] = when or (got.pop(was, None) if was else None) or time.time()
                 tmp = SHEETS / ".sycamore.tmp"
                 tmp.write_text(json.dumps({"opened": {k: v for k, v in got.items() if (SHEETS / f"{k}{END}").exists()}}, indent=1, ensure_ascii=False))
                 os.replace(tmp, SHEETS / ".sycamore.json")
@@ -225,12 +225,15 @@ class Library:
             pass
 
     def forget(self, name):
-        with self.lock:
-            got = self.opened()
-            if got.pop(name, None) is not None:
-                tmp = SHEETS / ".sycamore.tmp"
-                tmp.write_text(json.dumps({"opened": got}, indent=1, ensure_ascii=False))
-                os.replace(tmp, SHEETS / ".sycamore.json")
+        try:
+            with self.lock:
+                got = self.opened()
+                if got.pop(name, None) is not None:
+                    tmp = SHEETS / ".sycamore.tmp"
+                    tmp.write_text(json.dumps({"opened": got}, indent=1, ensure_ascii=False))
+                    os.replace(tmp, SHEETS / ".sycamore.json")
+        except OSError:                             # the sheet has been moved all the same
+            pass
 
     def items(self):
         ready()
@@ -350,11 +353,12 @@ class Handler(BaseHTTPRequestHandler):
                 p, q = sheet_path(b["name"]), sheet_path(b["to"], new=True)
                 if p.parent != q.parent:
                     raise ValueError("A new name cannot move a sheet to another folder.")
-                if q.exists() and not (p.exists() and p.samefile(q)):
-                    raise ValueError(f"There is already a sheet called {q.stem}.")
-                if p.exists():
-                    os.rename(p, q)
-                    LIBRARY.touch(b["to"], b["name"])
+                with SAVING:
+                    if q.exists() and not (p.exists() and p.samefile(q)):
+                        raise ValueError(f"There is already a sheet called {q.stem}.")
+                    if p.exists():
+                        os.rename(p, q)
+                        LIBRARY.touch(b["to"], b["name"])
                 return self.send({"ok": True})
             if self.path == "/api/delete":
                 name, kept = b["name"], ""
@@ -382,7 +386,8 @@ class Handler(BaseHTTPRequestHandler):
                         if p.exists():
                             raise ValueError(f"There is already a sheet called {name}.")
                         os.rename(q, p)
-                    LIBRARY.touch(name)
+                    if (when := b.get("opened")) and isinstance(when, (int, float)):
+                        LIBRARY.touch(name, when=when)
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 p = sheet_path(b["name"])

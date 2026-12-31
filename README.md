@@ -75,7 +75,7 @@ SYCAMORE_HOST=<your computer>.<your tailnet>.ts.net:8451 uv run --no-dev --froze
 
 The port 8451 is only an example. Use any that is free, and the same one in both lines. If Sycamore.app is open, quit it first, because its server uses port 7431 and does not know the address for the phone. Once the command runs, you can open the app again: it uses the server that is there.
 
-Then open `https://<your computer>.<your tailnet>.ts.net:8451` on the phone. Everyone who can open it can read, change, and create sheets, also `.sycamore` files outside the folder for sheets that your account can use, so never put it on the public internet (no `tailscale funnel`). There is no password. If the same sheets are also open on another computer, through a synchronized folder, a page looks for a newer version when you come back to it, and a save that would overwrite one goes to a copy.
+Then open `https://<your computer>.<your tailnet>.ts.net:8451` on the phone. Everyone who can open it can read, change, create, and delete sheets, also `.sycamore` files outside the folder for sheets that your account can use, so never put it on the public internet (no `tailscale funnel`). There is no password. If the same sheets are also open on another computer, through a synchronized folder, a page looks for a newer version when you come back to it, and a save that would overwrite one goes to a copy.
 
 It works on one iPhone and in the simulator of an iPhone with iOS 27. Nobody has tried it on Android, or with a proxy other than Tailscale.
 
