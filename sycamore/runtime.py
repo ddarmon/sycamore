@@ -3186,24 +3186,31 @@ def straight(u, s, zero=False):
     return any(p.is_nonnegative and real((c - p) / ks[0]) for p in ends)
 
 
+def along_way(x, lo, hi):
+    """(s, a function that puts the place at s > 0 on the way from lo to hi for x), or None for the function."""
+    s = sp.Dummy(positive=True)
+    way = lo + (hi - lo) * s if lo.is_finite is not False and hi.is_finite is not False else s if lo.is_finite is False and hi.is_finite is False else lo + s if hi == sp.oo else hi - s if lo == -sp.oo else None
+    return s, None if way is None else lambda u: u.xreplace({x: way})
+
+
 def straight_way(body, x, lo, hi):
     """Can the roots and logarithms that an integral of body brings in be followed from lo to hi? They can when everything in body that can be 0 below a fraction line, or inside of a root or a logarithm, moves along a straight line."""
-    s = sp.Dummy(positive=True)
-    way = lo + (hi - lo) * s if lo.is_finite is not False and hi.is_finite is not False else x if lo.is_finite is False and hi.is_finite is False else lo + s if hi == sp.oo else hi - s if lo == -sp.oo else None
-    if way is None:
+    s, here = along_way(x, lo, hi)
+    if here is None:
         return False
-    at = lambda u: u.xreplace({x: s if way == x else way})
-    if any(q.has(x) and not isinstance(q, (sp.exp, sp.sin, sp.cos, sp.sinh, sp.cosh, *CUTS)) for q in body.atoms(sp.Function)):
+    v = sp.Dummy(positive=True) if lo.is_nonnegative and hi.is_nonnegative else sp.Dummy(real=True)
+    real = lambda u: not unreal(lo) and not unreal(hi) and not unreal(u) and bool(u.xreplace({x: v}).is_real)      # a real function of a real x, as next to a complex constant, stays on the real line
+    if any(q.has(x) and not all(map(real, q.args)) and not isinstance(q, (sp.exp, sp.sin, sp.cos, sp.sinh, sp.cosh, *CUTS)) for q in body.atoms(sp.Function)):
         return False
     for q in body.atoms(sp.Pow, *CUTS):
         u = q.args[0]
-        if not u.has(x) or isinstance(q, sp.Pow) and q.exp.is_integer and q.exp.is_nonnegative:
+        if not u.has(x) or isinstance(q, sp.Pow) and q.exp.is_integer and q.exp.is_nonnegative or real(u):
             continue
         if isinstance(q, sp.Pow) and q.exp.is_integer:      # only where it is 0 counts, so each factor can be looked at by itself
             parts = [g for g, _ in sp.factor_list(u)[1]] if u.is_polynomial(x) else [u]
-            if not any(all(straight(at(g), s) or straight(at(-g), s) for g in gs if g.has(x)) for gs in (parts, [u])):
+            if not any(all(straight(here(g), s) or straight(here(-g), s) for g in gs if g.has(x)) for gs in (parts, [u])):
                 return False
-        elif not straight(at(u), s, zero=isinstance(q, CUTS) and not isinstance(q, sp.log)):
+        elif not straight(here(u), s, zero=isinstance(q, CUTS) and not isinstance(q, sp.log)):
             return False
     return True
 
@@ -3214,6 +3221,19 @@ ONE_VALUED = (sp.exp, sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.sinh, s
 def branched(e):
     """Is there a function in e that can have several branches, such as a logarithm or Ci, of something with a name in it?"""
     return any(q.args[0].free_symbols for q in cuts_of(e)) or any(q.free_symbols and not isinstance(q, (*ONE_VALUED, *CUTS, sp.Piecewise)) for q in e.atoms(sp.Function))
+
+
+def merged(body, x, lo, hi, out):
+    """Is there one logarithm in out for two factors that turn around 0 by themselves? Each angle is less than π, but not their sum."""
+    us = {q.args[0] for q in body.atoms(sp.Pow, *CUTS) if q.args[0].has(x) and q.args[0].is_polynomial(x) and not (isinstance(q, sp.Pow) and q.exp.is_integer and q.exp.is_nonnegative)}
+    s, here = along_way(x, lo, hi)
+    parts = lambda u: [u] if straight(here(u), s) or straight(here(-u), s) else [g for g, _ in within(2, lambda: sp.factor_list(u)[1], [(u, 1)]) if g.has(x)]      # x³ + 1 from 0 turns as one
+    ends = [[e for e in (g.xreplace({x: v}) for v in (lo, hi) if v.is_finite is not False) if e.free_symbols] for g in {g for u in us for g in parts(u)}]
+    if len([e for e in ends if e]) < 2:
+        return False
+    shares = lambda u, e: bool(within(2, lambda: sp.gcd(u, sp.numer(sp.together(e))), sp.Integer(1)).free_symbols)
+    alone = lambda u: any(not within(2, lambda: sp.cancel(u / e), u).free_symbols for es in ends for e in es)
+    return any(not alone(u) and sum(any(shares(u, e) for e in es) for es in ends) > 1 for q in cuts_of(out) if q.args[0].free_symbols for u in [sp.expand(sp.Mul(*sp.fraction(sp.together(q.args[0]))))])
 
 
 def new_cuts(body, x, lo, hi, out):
@@ -3227,7 +3247,7 @@ def new_cuts(body, x, lo, hi, out):
         if u.free_symbols and u not in old and not any(grow(u - w) == 0 for w in old) and (len(sp.Add.make_args(terms)) > 1 or not rest.is_nonnegative or rest != 0 and not isinstance(q, (sp.log, sp.Pow))):
             return True
     if straight_way(body, x, lo, hi):
-        return False
+        return merged(body, x, lo, hi, out)
     if branched(out):
         return True
     way = within(5, lambda: sp.integrate(body, x))  # the logarithms at the two ends can cancel, although one of them has changed its branch
