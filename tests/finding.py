@@ -16,7 +16,7 @@ def check(what, got, want):
 
 for tex, want in ((r"\frac{1}{x^{2}}", "1/x^2"), (r"\frac12", "1/2"), (r"\frac1{x}", "1/x"), (r"\sum_{i=1}^{n}x_{i}", "sum_i=1^nx_i"), (r"\frac{\frac{a}{b}}{c_{1}}", "a/b/c_1"), (r"e^{-\frac{x^{2}}{2}}", "e^-x^2/2"),
                   (r"\frac{\partial\ln p}{\partial\theta}", "partiallnp/partialtheta"), (r"\theta^{k+a-1}\left(1-\theta\right)^{n-k}", "theta^k+a-11-theta^n-k"), (r"\mathbf{w}^{\top}\mathbf{x}_{i}", "w^tx_i"),
-                  (r"x\le\infty", "x<=inf"), (r"X\sim N\left(\mu,\sigma^{2}\right)", "x~nmu,sigma^2"), (r"\operatorname{Var}\left\lbrack X\right\rbrack", "var[x]"), ("}{\\", ""), (r"\frac", ""), (r"\frac{\bar{x}}{s}", "xbar/s"), (r"\hat{\mathbf{w}}", "what"), (r"f^{\prime}(x)", "f'x"), (r"\mathbf{w}\in\mathbb{R}^{d}", "winrr^d"), (r"\left\|x\right\|_2", "||x||_2")):
+                  (r"x\le\infty", "x<=inf"), (r"e^{\imaginaryI\pi}", "e^iipi"), (r"2\mathrm{i}", "2ii"), (r"X\sim N\left(\mu,\sigma^{2}\right)", "x~nmu,sigma^2"), (r"\operatorname{Var}\left\lbrack X\right\rbrack", "var[x]"), ("}{\\", ""), (r"\frac", ""), (r"\frac{\bar{x}}{s}", "xbar/s"), (r"\hat{\mathbf{w}}", "what"), (r"f^{\prime}(x)", "f'x"), (r"\mathbf{w}\in\mathbb{R}^{d}", "winrr^d"), (r"\left\|x\right\|_2", "||x||_2")):
     check(tex, typed(tex)[0], want)
 cells = [{"type": "text", "text": "# Ridge\n\nThe Lagrangian is $\\frac{\\lambda}{2}$ here, isn't it?\n\nLast words"}, {"type": "math", "latex": r"\ell\left(\mathbf{w}\right):=\frac{1}{2n}\left\|\mathbf{X}\mathbf{w}\right\|^{2}"},
          {"type": "raw", "text": "print(77)"}, {"type": "math", "latex": ""}]

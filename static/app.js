@@ -1,6 +1,6 @@
 import {MathfieldElement, convertLatexToMarkup} from '/vendor/mathlive.min.mjs';
 import {keypad} from '/keypad.js';
-import {here, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex, plainScripts, unbold} from '/typing.js';
+import {here, inIndex, settle, leaveAll, close, slash, dropEmpty, lower, star, prime, accent, longName, leaveIndex, plainScripts, unbold} from '/typing.js';
 MathfieldElement.fontsDirectory = '/vendor/fonts';
 MathfieldElement.soundsDirectory = null;
 MathfieldElement.plonkSound = null;
@@ -51,7 +51,7 @@ Object.assign(words, {'*': '\\cdot', '<=': '\\leq', '>=': '\\geq', '!=': '\\neq'
   RR: '\\mathbb{R}', NN: '\\mathbb{N}', ZZ: '\\mathbb{Z}', CC: '\\mathbb{C}', inf: '\\infty', infty: '\\infty', oo: '\\infty',
   sqrt: '\\sqrt{#?}', hat: '\\hat{#?}', bar: '\\bar{#?}', tilde: '\\tilde{#?}', norm: '\\left\\lVert #?\\right\\rVert', abs: '\\left\\lvert #?\\right\\rvert',
   sum: '\\sum_{#?}^{#?}', prod: '\\prod_{#?}^{#?}', int: '\\int_{#?}^{#?}', integral: '\\int', lim: '\\lim_{#?}', nabla: '\\nabla_{#?}', grad: '\\nabla_{#?}',
-  ell: '\\ell', propto: '\\propto', mapsto: '\\mapsto', choose: '\\operatorname{choose}', eps: '\\epsilon', oslash: '\\oslash', odot: '\\odot', times: '\\times', SS: {after: 'relop', value: '\\mathbb{S}'}, sim: '\\sim', iid: '\\overset{\\mathrm{iid}}{\\sim}', ind: '\\overset{\\mathrm{ind}}{\\sim}', perp: '\\perp', cap: '\\cap', cup: '\\cup', partial: '\\partial', ddx: '\\frac{d}{dx}', dx: '\\,dx', dy: '\\,dy', dt: '\\,dt', dz: '\\,dz', times: '\\times'});
+  ii: '\\imaginaryI', ell: '\\ell', propto: '\\propto', mapsto: '\\mapsto', choose: '\\operatorname{choose}', eps: '\\epsilon', oslash: '\\oslash', odot: '\\odot', times: '\\times', SS: {after: 'relop', value: '\\mathbb{S}'}, sim: '\\sim', iid: '\\overset{\\mathrm{iid}}{\\sim}', ind: '\\overset{\\mathrm{ind}}{\\sim}', perp: '\\perp', cap: '\\cap', cup: '\\cup', partial: '\\partial', ddx: '\\frac{d}{dx}', dx: '\\,dx', dy: '\\,dy', dt: '\\,dt', dz: '\\,dz', times: '\\times'});
 
 const palette = [['a/b', '\\frac{#@}{#?}', '\\tfrac{a}{b}'], ['√', '\\sqrt{#?}', '\\sqrt{x}'], ['hat', '\\hat{#?}', '\\hat{x}'], ['transpose', '#@^{\\top}', '\\mathbf{a}^{\\top}'],
   ['integral', '\\int_{#?}^{#?}#?\\,dx', '\\int'], ['sum', '\\sum_{k=1}^{n}#?', '\\sum'], ['derivative', '\\frac{d}{dx}\\left(#?\\right)', '\\tfrac{d}{dx}'],
@@ -155,6 +155,7 @@ function build(c) {
         if (mark && f.selectionIsCollapsed && accent(f, mark[1])) { e.preventDefault(); e.stopPropagation(); letters = ''; return; }
         const word = letters === 'in' && (e.key === ' ' || /^[RNZCS([]$/.test(e.key));
         letters = /^[a-zA-Z]$/.test(e.key) ? (word ? e.key : letters + e.key) : e.key === 'Shift' ? letters : '';
+        if (/ii$/.test(letters) && (inIndex(f) || /([XxPp]|[Pp]h|[Pp]s|ch)ii$/.test(letters))) { f._mathfield.flushInlineShortcutBuffer(); letters = 'i'; }      // ii is the imaginary unit, but not in A_ii, and pi i is π times i
         if (word) { f.executeCommand('deleteBackward'); f.executeCommand('deleteBackward'); f.insert('\\in', {selectionMode: 'after'}); if (e.key === ' ') { e.preventDefault(); f.dispatchEvent(new Event('input')); return; } }
       }
       if (e.key.length === 1 && f.mode === 'math' && !e.metaKey && !e.ctrlKey && f.selectionIsCollapsed && f._mathfield.model.at(f.position)?.type === 'placeholder') f.selection = [f.position - 1, f.position];      // an arrow can leave the cursor behind an empty box, where MathLive loses a bracket
@@ -610,7 +611,7 @@ const splitBold = t => {                              // bold Xw is bold X next 
   }
   return t;
 };
-const typed = t => splitBold(t).replace(/\^\{((?:\\prime|\\doubleprime)+)\}/g, (_, p) => "'".repeat(p.length > 6 && p !== '\\prime' ? 2 : 1)).replace(/\\left\|\\left\||\\right\|\\right\||\\[lr]Vert|\\Vert|\|\|/g, '\u2016').replace(/\\coloneqq?/g, ':=').replace(/\\lbrack/g, '[').replace(/\\rbrack/g, ']').replace(/\\operatorname/g, '').replace(/\\mathsf\{T\}|\\top/g, 'T').replace(/\\left\.|\\[bB]igg?[lr]?(?![a-z])/g, '').replace(/\\(left|right|,|;|:|mathrm|htmlData\{[^}]*\})|[\s{}]/g, '');
+const typed = t => splitBold(t).replace(/\\imaginaryI(?![a-zA-Z])/g, 'i').replace(/\^\{((?:\\prime|\\doubleprime)+)\}/g, (_, p) => "'".repeat(p.length > 6 && p !== '\\prime' ? 2 : 1)).replace(/\\left\|\\left\||\\right\|\\right\||\\[lr]Vert|\\Vert|\|\|/g, '\u2016').replace(/\\coloneqq?/g, ':=').replace(/\\lbrack/g, '[').replace(/\\rbrack/g, ']').replace(/\\operatorname/g, '').replace(/\\mathsf\{T\}|\\top/g, 'T').replace(/\\left\.|\\[bB]igg?[lr]?(?![a-z])/g, '').replace(/\\(left|right|,|;|:|mathrm|htmlData\{[^}]*\})|[\s{}]/g, '');
 const bare = t => typed(t.replace(/\\partial/g, 'd')).replace(/\\cdot|\\times/g, '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\\(ln|log|exp|sin|cos|tan)\(([a-zA-Z]|\\[a-zA-Z]+)\)(?=$|[-+=),:]|\\(ln|log|exp|sin|cos|tan))/g, '\\$1$2');      // ln L is ln(L)
 const openEnded = t => t.replace(/\((\\(?:sum|prod)(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)(?=$|=|<|>|\\leq|\\geq)/g, '$1');      // brackets around a sum at the end of a side say nothing new
 const practicing = () => meta.sycamore?.practice === true;      // the page judges what is written and does not say the answer. Kept with the sheet
@@ -632,7 +633,7 @@ function togglePractice() {
   showPractice(); changed(); for (const v of view.values()) if (v.res) { const late = v.el.classList.contains('stale'); paint(v.res); v.el.classList.toggle('stale', late); }
 }
 const showPractice = () => $('#practice').setAttribute('aria-pressed', practicing());
-const same = t => t.replace(/\\mathrm\{e\}/g, 'e').replace(/\\(left|right|cdot|,)|[\s{}]/g, '');
+const same = t => t.replace(/\\mathrm\{e\}/g, 'e').replace(/\\imaginaryI(?![a-zA-Z])/g, '\\mathrm{i}').replace(/\\(left|right|cdot|,)|[\s{}]/g, '');
 function paint(r) {
   const v = view.get(r.id); if (!v?.out) return;
   v.res = r; v.el.classList.remove('stale');

@@ -150,6 +150,8 @@ class Gen:
         self.syms, self.pre, self.scope, self.lambdas, self.trees, self.letters_ = {}, [], {}, [], [], {}
         self.through, self.steps_of, self.from_zero = set(), set(), False      # the rules used so far, at a letter and at a number, and whether a sum around this starts at 0
         self.deps, self.defines, self.free, self.uses = {}, [], {}, {}
+        self.alone = False                          # True while a line works out members of rules for itself, without those from other lines
+        self.maybe = {}                             # like deps, for values that a line only looks at: it also works without them
         self.new, self.auto, self.bare, self.stack, self.notes, self.touched, self.apart, self.renewed, self.facts = {}, {}, set(), [], [], set(), [], set(), []
         self.fresh = {k for k, _ in self.defined()}
         self.turned, self.powers = [], []           # the T of each transpose, and each T that is an ordinary exponent
@@ -484,8 +486,37 @@ class Gen:
 
     def symbol(self, n, assume="real=True"):
         py = self.pyname(n)
+        if (base := re.sub(r"\\bar\{((?:[^{}]|\{[^{}]*\})*)\}|\^\{\*\}", r"\1", self.tex(n))) != self.tex(n) and self.is_complex(base):
+            raise MathError(f"I do not know complex conjugates yet. For $z\\bar{{z}}$, write $|z|^2$.")
         self.syms[py] = f"{py} = sp.Symbol({self.tex(n)!r}{', ' + assume if assume else ''})"
         return py
+
+    def is_complex(self, tex):
+        """Is this the name of a number declared with ℂ?"""
+        flat = lambda t: re.sub(r"[{}\s]", "", t)
+        return any(f.assume == "" and flat(tex).startswith(flat(k.strip("|")) + "_") for k, f in self.env.families.items()) or \
+            any(d.kind == "name" and getattr(d, "assume", None) == "" and flat(d.tex) == flat(tex) for d in self.env.defs.values())
+
+    def beside(self, n, code):
+        """The code for z̄, which looks at the value of z when there is one."""
+        z = n.but(acc=None if n.acc == "bar" else n.acc, star=n.star.replace("*", ""))
+        if n.bold or z.star or z.acc or self.key(z) == self.key(n):
+            return code
+        saved = dict(self.free), dict(self.uses), dict(self.syms), dict(self.deps)
+        kept, self.auto, self.pre, self.defines, self.alone = (self.auto, self.pre, self.defines, self.alone), {}, [], [], True
+        try:                                        # the members of rules that z needs are worked out in here, because the line that used them first can have an error
+            d = self.get(self.key(z))
+            if self.key(z) in self.scope or d and d.kind == "value" or self.family(z) or self.numbers(z) and (self.parent(z) or self.row(z)):
+                value = self.g_sym(z).code
+                steps = [f"({py} := {v})" for py, _, v in (q.partition(" = ") for q in self.pre)]
+                code = f"ws.no_bar({code}, lambda: ({', '.join([*steps, value])},)[-1])"
+                self.maybe.update({p: c for p, c in self.deps.items() if p not in saved[3]})
+        except MathError:                           # z has an error, which is no reason to refuse z̄
+            self.syms = saved[2]
+        finally:
+            self.auto, self.pre, self.defines, self.alone = kept
+        self.free, self.uses, self.deps = saved[0], saved[1], saved[3]
+        return code
 
     def name_code(self, d):
         """A declared name."""
@@ -704,7 +735,7 @@ class Gen:
             self.one_subscript(n, len(nums))
             self.uses.update(fam.uses)
             return E(f"ws.item({self.tex(n.but(sub=None))!r}, {nums[0]}, law={self.name_code(fam)})", ATOM, "s", tex, ATOM)
-        return E(self.symbol(n, fam.assume if fam and nums else "real=True"), ATOM, "s", tex, ATOM)
+        return E(self.beside(n, self.symbol(n, fam.assume if fam and nums else "real=True")), ATOM, "s", tex, ATOM)
 
     def delta(self, n):
         """δ_{ij} is 1 when i = j and 0 otherwise, unless δ is used for something else."""
@@ -772,7 +803,7 @@ class Gen:
             if self.asleep:                         # in the formula of a function, which is written out for each number
                 return E(f"ws.no_letter({d.tex!r})", ATOM, "s", self.tex(n), ATOM)
             raise MathError(f"${d.tex}$ has a value, so " + ("this sum needs numbers as limits. Give the limit a value first." if any(e[0] == "idx" for e in self.scope.values()) else f"the subscript of ${self.tex(n)}$ needs to be a number."))
-        extra = "" if fam.assume == "real=True" else ", " + fam.assume
+        extra = "" if fam.assume == "real=True" else ", " + (fam.assume or "real=None")       # ℂ
         if getattr(fam, "law", None):
             self.one_subscript(n, len(idx))
             self.uses.update(fam.uses)
@@ -954,7 +985,7 @@ class Gen:
             raise MathError(f"The rule needs a starting value: define ${x}$.")
         if len(self.stack) > 150:
             raise MathError("The rule goes back more than 150 steps without reaching a starting value.")
-        a = self.auto.get(k) or self.env.auto.get(k)
+        a = self.auto.get(k) or (None if self.alone else self.env.auto.get(k))
         if not (a and a.rule == f.ver and self.current(a.uses)):
             saved, self.scope = (self.scope, self.free, self.uses, self.lambdas), {f.index: ("int", t)}
             self.free, self.uses, self.lambdas = {}, {k: self.ver(k)}, []
@@ -1184,7 +1215,7 @@ class Gen:
             raise MathError("An absolute value needs a number, not a vector. For the length of a vector, type norm or two bars on each side.")
         if a.ty == "m":                             # |xᵀy|, if this is a number
             return E(f"ws.bars({a.whole()})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
-        return E(f"{'ws.modulus' if re.search(r'sqrt|ln|log|frac|\^', a.tex) else 'sp.Abs'}({self.number(a, 'An absolute value')})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
+        return E(f"{'ws.modulus' if re.search(r'sqrt|ln|log|frac|\^', a.tex) and r'\mathrm{i}' not in a.tex else 'sp.Abs'}({self.number(a, 'An absolute value')})", ATOM, "s", f"\\left|{a.tex}\\right|", ATOM)
 
     def g_norm(self, n):
         a = self.gen(n.a)
@@ -3013,7 +3044,7 @@ class Gen:
             lines.append(f"{name} = {code}")
             self.defines.append(name)
         return dict(code="\n".join(lines), syms=self.syms, reading=tex, ty=ty, free=self.free, uses=self.uses, node=node, defines=self.defines,
-                    deps={p: c for p, c in self.deps.items() if c != self.cell}, kind="value" if code is not None else "decl", notes=self.notes)
+                    deps={p: c for p, c in self.deps.items() if c != self.cell}, maybe={p: c for p, c in self.maybe.items() if c != self.cell and p not in self.deps}, kind="value" if code is not None else "decl", notes=self.notes)
 
 
 class Reader(Gen):

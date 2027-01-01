@@ -40,6 +40,7 @@ def plain(s):
 def typed(tex):
     """(the formula as it is typed, the places in it where a letter, a name, or a sign starts). Without spaces and round brackets, which are often only there to group."""
     tex = re.sub(r"\\(?:mathbf|boldsymbol|bm)\s*\{([^{}]*)\}", r"{\1}", tex)
+    tex = re.sub(r"\\imaginaryI(?![a-zA-Z])|\\mathrm\s*\{\s*i\s*\}", "{ii}", tex)      # as it is typed
     tex = re.sub(r"\\mathbb\s*\{?([A-Z])\}?", r"{\1\1}", tex)
     tex = re.sub(r"\\(?:over|wide)?(bar|hat|tilde|line)\s*(?:\{\{([^{}]*)\}\}|\{([^{}]*)\}|([a-zA-Z]))", lambda m: "{" + (m[2] or m[3] or m[4] or "") + {"line": "bar"}.get(m[1], m[1]) + "}", tex)
     out, fractions, boxes = [], [], []              # fractions: how many of its two parts each one still waits for

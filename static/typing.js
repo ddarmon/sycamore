@@ -58,6 +58,8 @@ function box(f) {
 }
 const derivative = up => { const [a, b] = ['above', 'below'].map(s => symbols((up.branch(s) ?? []).filter(x => !['first', 'spacing', 'placeholder'].includes(x.type)))); return /^[d\u2202]/.test(a) && /^[d\u2202]./.test(b); };
 const side = up => { while (up && !STOP.includes(up.type)) { if (up.parentBranch === 'subscript' && /^lim/.test(up.parent?.value ?? up.parent?.leftSibling?.value ?? '')) return true; up = up.parent; } return false; };
+// Is the cursor in an index such as the ii of A_ii? Not in x=ii, x->ii, or the limit of an integral, where ii is a number.
+export const inIndex = f => { for (let x = here(f); x; x = x.parent) if (x.parentBranch === 'subscript') return x.parent.value !== '\u222b' && !/[=\u2192]/.test(symbols(x.parent.branch('subscript').filter(a => a.type !== 'first'))); return false; };
 const inBracket = up => { while (up && !STOP.includes(up.type)) up = up.parent; return up?.type === 'leftright'; };
 
 // Does this key end the box?
