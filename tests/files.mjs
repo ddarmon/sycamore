@@ -32,6 +32,16 @@ await p.fill('#name', 'HW 1: Adam'); await p.keyboard.press('Enter'); is('a name
 const there = async n => { for (let i = 0; i < 80 && !readdirSync(folder).includes(n); i++) await p.waitForTimeout(100); };
 await p.fill('#name', 'Renamed'); await p.keyboard.press('Enter'); await there('Renamed.sycamore'); await settle(300); await p.fill('#name', 'renamed'); await p.keyboard.press('Enter'); await there('renamed.sycamore'); await settle(300);
 is('renaming, also by case only', readdirSync(folder).filter(n => /renamed/i.test(n)), ['renamed.sycamore']);
+// A new name while the one before is still on its way
+await p.route('**/api/rename', async r => { await new Promise(f => setTimeout(f, 500)); await r.continue(); });
+const quick = async (...to) => { for (const n of to) { await p.fill('#name', n); await p.keyboard.press('Enter'); await p.waitForTimeout(60); } await p.waitForTimeout(700 * to.length + 1500); return [await p.inputValue('#name'), readdirSync(folder).filter(n => /renamed|quick/i.test(n))]; };
+is('two new names in a row', await quick('Quick 1', 'Quick 2'), ['Quick 2', ['Quick 2.sycamore']]);
+is('a new name and back again', await quick('Quick 3', 'Quick 2'), ['Quick 2', ['Quick 2.sycamore']]);
+await p.fill('#name', 'Quick 4'); await p.keyboard.press('Enter'); await p.click('#name', {clickCount: 3}); await p.keyboard.type('Quick 5'); await p.waitForTimeout(1500); is('the name being typed is kept', await p.inputValue('#name'), 'Quick 5'); await p.keyboard.press('Enter'); await p.waitForTimeout(2000);
+is('and becomes the name', [await p.inputValue('#name'), readdirSync(folder).filter(n => /renamed|quick/i.test(n))], ['Quick 5', ['Quick 5.sycamore']]);
+await p.unroute('**/api/rename'); await p.route('**/api/save', async r => { await new Promise(f => setTimeout(f, 500)); await r.continue(); });
+await p.evaluate(() => { sheet.focus(sheet.cells[0].id); }); await p.keyboard.type('1+'); is('two new names while the sheet is being saved', await quick('Quick 6', 'Quick 7'), ['Quick 7', ['Quick 7.sycamore']]); await p.unroute('**/api/save');
+await p.evaluate(() => { sheet.focus(sheet.cells[0].id); }); await p.keyboard.press(cmd + '+z'); await settle(1500); await p.fill('#name', 'renamed'); await p.keyboard.press('Enter'); await there('renamed.sycamore'); await settle(300);
 is('the old name is gone', existsSync(folder + '/Sheet 1.sycamore'), false);
 // a line edited in Jupyter comes back as code
 const r = read('renamed'); const c = r.cells.find(c => c.metadata.sycamore?.latex); c.source += '\nprint(1)'; r.cells.push({cell_type: 'code', id: 'evil', metadata: {sycamore: {latex: '1\nimport os'}}, execution_count: null, outputs: [], source: 'eq'}); writeFileSync(folder + '/Edited.sycamore', JSON.stringify(r));

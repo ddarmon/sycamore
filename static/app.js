@@ -828,7 +828,7 @@ async function leave() {                             // true when everything is 
 // A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
 const short = n => n.slice(n.lastIndexOf('/') + 1), within = n => n.slice(0, n.lastIndexOf('/') + 1);
 let where = '';                                     // the folder of such a sheet
-function showName() { $('#name').value = short(name); $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`; }
+function showName(typing = false) { if (!typing || document.activeElement !== $('#name')) $('#name').value = short(name); $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`; }
 // What is wrong with a name for a sheet, or nothing.
 function wrongName(to) {
   if (!/^[^\s./\\:*?"<>|\p{Cc}][^/\\:*?"<>|\p{Cc}]{0,120}$/u.test(to)) return to.length > 121 ? 'A name can have up to 121 characters.' : 'A name cannot start with a period or contain / \\ : * ? " < > |';
@@ -838,16 +838,20 @@ async function setName(from, to) {
   if (wrongName(to)) return wrongName(to);
   try { const r = await api('/api/rename', {name: from, to: within(from) + to}); return r.ok ? '' : (await r.json()).error; } catch { return 'Not renamed: the server is not running.'; }
 }
+let renames = 0;                                    // the new names that are not on disk yet
 async function rename(n) {
-  if (!n || n === short(name)) return showName();
+  if (!n || n === short(name) && !renames) return showName();
   if (wrongName(n)) { showName(); return say(wrongName(n)); }
-  await save();
-  const from = name, mine = visit; let wrong = '';
-  const move = async () => { wrong = await setName(from, n); if (!wrong && mine === visit) name = within(from) + n; return true; };
-  writes++; await (saving = saving.then(move, move));                                     // no save in between, which would go to the old name
+  const mine = visit; let wrong = '';
+  const move = async () => {                        // name is read only now: another new name can have been on its way
+    if (mine !== visit || n === short(name)) return true;
+    wrong = await setName(name, n); if (!wrong && mine === visit) name = within(name) + n; return true;
+  };
+  renames++; writes++; await (saving = saving.then(write, write).then(move, move)); renames--;      // no save in between, which would go to the old name
   if (mine !== visit) return;
-  if (wrong) { showName(); return say(wrong); }
-  showName(); stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
+  if (!renames) showName(true);
+  if (wrong) return say(wrong);
+  stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
 }
 const askName = () => { $('#name').focus(); $('#name').select(); };
 async function list() {
