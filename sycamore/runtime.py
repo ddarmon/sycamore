@@ -2537,7 +2537,7 @@ def definite(body, x, lo, hi):
     if not out.has(sp.nan, sp.zoo) and not out.has(sp.AccumBounds):
         out = one_infinity(out)
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
-        if converges(body, x, lo, hi) is False:
+        if (told := converges(body, x, lo, hi)) is False or told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
             raise Finding("This integral does not converge.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
@@ -2566,12 +2566,14 @@ def definite(body, x, lo, hi):
         out = sp.Piecewise((good[0], sp.And(good[1], cond)), (sp.Integral(body, (x, lo, hi)), True))
     out = out.replace(lambda q: isinstance(q, sp.Piecewise) and undone(q.args[-1][0]), lambda q: sp.Piecewise(*[(v, plain_condition(c)) for v, c in q.args]))
     right = agrees(body, x, lo, hi, out)
+    if right is None:
+        raise Finding("I cannot confirm SymPy's result for this integral with numbers, so I do not show it.")
     if right is not True:
         raise Finding("SymPy gives a result for this integral that a numerical check contradicts, so I do not show it." + sign_hint(body, x) + (f" The value is about ${tex(sp.N(right, 8))}$." if right is not False else ""))
     return out
 
 
-def quadrature(f, x, a, b):
+def quadrature(f, x, a, b, **how):
     """(value, error estimate) of a numerical integral of f from a to b, taken in many parts."""
     g, conv = sp.lambdify(x, f, NUMERIC), lambda e: mpmath.mpf(str(sp.N(e, 20))) if e.is_finite else mpmath.inf if e > 0 else -mpmath.inf
     lo, hi, sign = (conv(a), conv(b), 1) if not a > b else (conv(b), conv(a), -1)
@@ -2585,9 +2587,14 @@ def quadrature(f, x, a, b):
     cuts = [lo, *sorted(set(cuts)), hi]
     total_, err = mpmath.mpf(0), mpmath.mpf(0)
     for p, q in zip(cuts, cuts[1:]):
-        v, e = mpmath.quad(g, [p, q], error=True)
+        v, e = mpmath.quad(g, [p, q], error=True, **how)
         total_, err = total_ + v, err + e
     return sign * total_, err
+
+
+def steady(got, f, x, a, b):
+    """Is a numerical integral the same with more points? mpmath never gives the error of a part as more than 1, also when there is no value, as for sin from 0 to ∞, where the number only looks exact because it is large."""
+    return got[1] <= 1e-9 or abs(quadrature(f, x, a, b, maxdegree=8)[0] - got[0]) < 1e-9 * abs(got[0])
 
 
 def converges(body, x, lo, hi):
@@ -2598,7 +2605,7 @@ def converges(body, x, lo, hi):
     def look():
         v, e = quadrature(body, x, lo, hi)
         if mpmath.isfinite(v) and e < 1e-6 * (1 + abs(v)):
-            return True
+            return True if steady((v, e), body, x, lo, hi) else None
         return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) else None
     return within(4, look)
 
@@ -2665,7 +2672,7 @@ def sign_hint(body, x):
 
 
 def agrees(body, x, lo, hi, out):
-    """Does the result match numerical integration at a few points? True also when that cannot be checked. Otherwise the numerical value, or False when it depends on names."""
+    """Does the result match numerical integration at a few points? True also when that cannot be checked. Otherwise the numerical value, False when it depends on names, or None when the numbers settle nothing, as for cos(x²) from 0 to ∞."""
     if isinstance(out, sp.Piecewise) and (x in out.free_symbols or all(undone(v) for v, _ in out.args)):
         return False                                # its cases depend on the variable of the integral
     names_ = sorted((body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}, key=str)
@@ -2704,10 +2711,12 @@ def agrees(body, x, lo, hi, out):
                 return True if err > 1e-9 * (1 + abs(got)) else got
             want = mpmath.mpmathify(sp.N(want, 20))
             size_ = 1 + abs(got)
-            return True if abs(got - want) < 1e-6 * size_ or err > 1e-9 * size_ and abs(got - want) < 300 * err else got
+            if abs(got - want) < 1e-6 * size_ or err > 1e-9 * size_ and abs(got - want) < 300 * err:
+                return True
+            return got if steady((got, err), put(body), x, put(lo), put(hi)) else None
         ok = within(3, look, True)
         if ok is not True:
-            return False if names_ else ok
+            return False if names_ and ok is not None else ok
     return True
 
 
@@ -2715,6 +2724,8 @@ def real_condition(c):
     """SymPy writes |arg(s)| < π/2 for s > 0."""
     a = c.lhs.args[0] if isinstance(c.lhs, sp.Abs) else c.lhs
     if isinstance(a, sp.arg) and a.args[0].is_real and (c.rhs in (sp.pi / 2, sp.pi) and isinstance(c, sp.StrictLessThan) or c.rhs == sp.pi / 2 and isinstance(c, sp.LessThan)):
+        return a.args[0] > 0
+    if isinstance(a, sp.arg) and a.args[0].is_real and isinstance(c, sp.Eq) and c.rhs == 0:
         return a.args[0] > 0
     return c
 
@@ -5998,6 +6009,8 @@ def numeric_integrals(e):
             return None
         got = within(4, lambda: quadrature(q.function, *q.limits[0]))
         if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])):
+            return None
+        if not within(4, lambda: steady(got, q.function, *q.limits[0]), False):
             return None
         new[q], err = sp.Float(str(got[0].real), 25), err + sp.Float(str(max(got[1], mpmath.mpf(10)**-14 * (1 + abs(got[0])))), 25)
     v = number(e.xreplace(new))

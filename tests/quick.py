@@ -26,7 +26,7 @@ def run(lines, verbose=False):
             if "error" in r:
                 res = "REFUSED: " + r["error"] + "".join(f" [{x['label']}]" for x in r["choices"])
             else:
-                names, note = {"sp": sp, "ws": ws}, ""
+                names, note, d = {"sp": sp, "ws": ws}, "", {}
                 ws.NOTES.clear()
                 try:
                     for n, k in r["deps"].items():
@@ -58,7 +58,7 @@ def run(lines, verbose=False):
                     res += f"   <<< JUPYTER GIVES {again}"
             got.append(res)
             if verbose:
-                print(c["latex"], "\n     read:", r.get("reading"), "\n     code:", (r.get("code") or "").replace("\n", " ; "), "\n     =>", res, "\n     note:", "" if "error" in r else note)
+                print(c["latex"], "\n     read:", r.get("reading"), "\n     code:", (r.get("code") or "").replace("\n", " ; "), "\n     =>", res, "\n     says:", "; ".join(" ".join(filter(None, (c["status"], c.get("tex"), c.get("note")))) for c in d.get("checks") or []) if "error" not in r else "", "\n     note:", "" if "error" in r else note)
         out.append(" | ".join(got))
     return out
 
