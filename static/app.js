@@ -810,7 +810,7 @@ async function write() {
     if (r.status === 409) {
       const copy = `${within(sent.name)}${short(sent.name).slice(0, 90)} (copy ${new Date().toTimeString().slice(0, 8).replaceAll(':', '-')})`;
       if (mine !== visit) { await api('/api/save', {...sent, results, name: copy, stamp: ''}); return true; }
-      name = copy; stampNow = ''; unsure = []; showName(); stay(); dirty = true;
+      name = copy; stampNow = ''; unsure = []; showName(true); stay(); dirty = true;
       say('The file changed somewhere else, so this version is now saved as a copy.'); return write();
     }
     if (!r.ok) throw Error(j.error);
@@ -828,7 +828,11 @@ async function leave() {                             // true when everything is 
 // A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
 const short = n => n.slice(n.lastIndexOf('/') + 1), within = n => n.slice(0, n.lastIndexOf('/') + 1);
 let where = '';                                     // the folder of such a sheet
-function showName(typing = false) { if (!typing || document.activeElement !== $('#name')) $('#name').value = short(name); $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`; }
+let shown = '', asked = '';                         // what the page last put in the field for the name, and the name that was last asked for there
+function showName(typing = false) {                 // with typing, a name that someone is typing stays
+  if (!typing || document.activeElement !== $('#name') || [shown, asked].includes($('#name').value.trim())) $('#name').value = shown = short(name);
+  $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`;
+}
 // What is wrong with a name for a sheet, or nothing.
 function wrongName(to) {
   if (!/^[^\s./\\:*?"<>|\p{Cc}][^/\\:*?"<>|\p{Cc}]{0,120}$/u.test(to)) return to.length > 121 ? 'A name can have up to 121 characters.' : 'A name cannot start with a period or contain / \\ : * ? " < > |';
@@ -838,20 +842,22 @@ async function setName(from, to) {
   if (wrongName(to)) return wrongName(to);
   try { const r = await api('/api/rename', {name: from, to: within(from) + to}); return r.ok ? '' : (await r.json()).error; } catch { return 'Not renamed: the server is not running.'; }
 }
-let renames = 0;                                    // the new names that are not on disk yet
+let renames = 0, renameNo = 0;                      // the new names that are not on disk yet, and the number of the latest one
 async function rename(n) {
   if (!n || n === short(name) && !renames) return showName();
   if (wrongName(n)) { showName(); return say(wrongName(n)); }
-  const mine = visit; let wrong = '';
+  const mine = visit, no = ++renameNo; let wrong = '', moved = false;
   const move = async () => {                        // name is read only now: another new name can have been on its way
     if (mine !== visit || n === short(name)) return true;
-    wrong = await setName(name, n); if (!wrong && mine === visit) name = within(name) + n; return true;
+    wrong = await setName(name, n); if (!wrong && mine === visit) { name = within(name) + n; moved = true; } return true;
   };
-  renames++; writes++; await (saving = saving.then(write, write).then(move, move)); renames--;      // no save in between, which would go to the old name
+  asked = n; renames++; writes++; await (saving = saving.then(write, write).then(move, move)); renames--;      // no save in between, which would go to the old name
   if (mine !== visit) return;
   if (!renames) showName(true);
-  if (wrong) return say(wrong);
-  stay(); dirty = touched; await save(); say(`Renamed to ${n}`); list();
+  if (moved) { stay(); dirty = touched; }
+  await save(); if (mine !== visit) return;
+  if (wrong) say(wrong); else if (moved && no === renameNo) say(`Renamed to ${n}`);      // not after a later name was refused
+  if (moved) list();
 }
 const askName = () => { $('#name').focus(); $('#name').select(); };
 async function list() {
