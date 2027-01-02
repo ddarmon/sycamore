@@ -845,7 +845,7 @@ async function setName(from, to) {
 let renames = 0, renameNo = 0;                      // the new names that are not on disk yet, and the number of the latest one
 async function rename(n) {
   if (!n || n === short(name) && !renames) return showName();
-  if (wrongName(n) && !renames) { showName(); return say(wrongName(n)); }
+  if (wrongName(n) && !renames) { renameNo++; showName(); return say(wrongName(n)); }
   const mine = visit, no = ++renameNo; let wrong = '', moved = false;
   const move = async () => {                        // name is read only now: another new name can have been on its way
     if (mine !== visit || n === short(name)) return true;
@@ -856,7 +856,7 @@ async function rename(n) {
   if (!renames) showName(true);
   if (moved) { stay(); dirty = touched; }
   const now = name; await save(); if (moved) list(); if (mine !== visit) return;
-  if (wrong) { if (name === now) say(wrong); }      // otherwise the save has just said that it made a copy
+  if (wrong) { if (name === now) say(wrong); }      // otherwise the save made a copy and said so, or a later name was given
   else if (moved && no === renameNo) say(`Renamed to ${n}`);      // not after a later name was refused
 }
 const askName = () => { $('#name').focus(); $('#name').select(); };
@@ -1044,6 +1044,7 @@ $('#update').onclick = async () => { if (await leave()) { dirty = false; locatio
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
 $('#name').onkeydown = e => { if (e.key === 'Escape') showName(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); command(last); } };
 $('#name').oninput = () => { naming = true; };
+$('#name').onblur = e => { if (!naming || document.activeElement === e.target) return; naming = false; if (!renames) showName(); };      // typed and undone, so there is no change event. In another app the field keeps the focus
 $('#name').onchange = e => { naming = false; rename(e.target.value.trim()); };
 document.addEventListener('keydown', e => { if (name && e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 't')) { e.preventDefault(); e.stopPropagation(); focus(add(e.key === 'm' ? 'math' : 'text').id); } }, true);
 $('#remove').onclick = () => { const c = cellOf(last); if (c) remove(mode === 'command' ? picked().map(c => c.id) : [c.id]); };
