@@ -2537,8 +2537,10 @@ def definite(body, x, lo, hi):
     if not out.has(sp.nan, sp.zoo) and not out.has(sp.AccumBounds):
         out = one_infinity(out)
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
-        if converges(body, x, lo, hi) is False:
+        if (told := converges(body, x, lo, hi)) is False:
             raise Finding("This integral does not converge.")
+        if told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+            raise Finding("I cannot tell whether this integral converges.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
         return out
@@ -2566,28 +2568,45 @@ def definite(body, x, lo, hi):
         out = sp.Piecewise((good[0], sp.And(good[1], cond)), (sp.Integral(body, (x, lo, hi)), True))
     out = out.replace(lambda q: isinstance(q, sp.Piecewise) and undone(q.args[-1][0]), lambda q: sp.Piecewise(*[(v, plain_condition(c)) for v, c in q.args]))
     right = agrees(body, x, lo, hi, out)
+    if right is None:
+        raise Finding("I cannot confirm SymPy's result for this integral with numbers, so I do not show it.")
     if right is not True:
         raise Finding("SymPy gives a result for this integral that a numerical check contradicts, so I do not show it." + sign_hint(body, x) + (f" The value is about ${tex(sp.N(right, 8))}$." if right is not False else ""))
     return out
 
 
-def quadrature(f, x, a, b):
-    """(value, error estimate) of a numerical integral of f from a to b, taken in many parts."""
+@functools.lru_cache(maxsize=32)
+def quadrature_parts(f, x, a, b, **how):
+    """[(value, error estimate)] of a numerical integral of f from a to b, for each of many parts."""
     g, conv = sp.lambdify(x, f, NUMERIC), lambda e: mpmath.mpf(str(sp.N(e, 20))) if e.is_finite else mpmath.inf if e > 0 else -mpmath.inf
     lo, hi, sign = (conv(a), conv(b), 1) if not a > b else (conv(b), conv(a), -1)
     inner = [mpmath.mpf(q) for q in (-64, -16, -8, -4, -2, -1, -0.5, 0, 0.5, 1, 2, 4, 8, 16, 64)]
     cuts = [lo + (hi - lo) * i / 16 for i in range(1, 16)] if mpmath.isfinite(lo) and mpmath.isfinite(hi) else \
         [lo + q for q in inner if q > 0] if mpmath.isfinite(lo) else [hi + q for q in inner if q < 0] if mpmath.isfinite(hi) else inner
+    for d in map(mpmath.mpf, ("1", "0.1", "0.01")):     # a pole at an end gets a small part, where it shows
+        cuts += [c for c in (lo + d, hi - d) if mpmath.isfinite(c) and d < (hi - lo) / 16]
     for q in f.atoms(sp.Abs, sp.sign, sp.Max, sp.Min):
         if q.has(x):
             u = q.args[0] if len(q.args) == 1 else q.args[0] - q.args[1]
             cuts += [conv(r) for r in crossings(u, x, *((a, b) if not a > b else (b, a))) or [] if lo < conv(r) < hi]
     cuts = [lo, *sorted(set(cuts)), hi]
-    total_, err = mpmath.mpf(0), mpmath.mpf(0)
-    for p, q in zip(cuts, cuts[1:]):
-        v, e = mpmath.quad(g, [p, q], error=True)
-        total_, err = total_ + v, err + e
-    return sign * total_, err
+    return [(sign * v, e) for v, e in (mpmath.quad(g, [p, q], error=True, **how) for p, q in zip(cuts, cuts[1:]))]
+
+
+def quadrature(f, x, a, b):
+    """(value, error estimate) of a numerical integral of f from a to b."""
+    vs, es = zip(*quadrature_parts(f, x, a, b))
+    return sum(vs, mpmath.mpf(0)), sum(es, mpmath.mpf(0))
+
+
+def steady(got, f, x, a, b):
+    """Is a numerical integral the same with more points? mpmath never gives the error of a part as more than 1, also when there is no value, as for sin from 0 to ∞, where the number only looks exact because it is large."""
+    if got[1] <= 1e-9:
+        return True
+    return all(abs(v - w) < (1e-9 * (1 + abs(v)) if e <= 1e-9 else 1e-12 * abs(v)) for (v, e), (w, _) in zip(quadrature_parts(f, x, a, b), quadrature_parts(f, x, a, b, maxdegree=8)))      # each part by itself: 1/x at 0 does not show beside 10¹²
+
+
+WAVES = sp.functions.elementary.trigonometric.TrigonometricFunction
 
 
 def converges(body, x, lo, hi):
@@ -2598,8 +2617,12 @@ def converges(body, x, lo, hi):
     def look():
         v, e = quadrature(body, x, lo, hi)
         if mpmath.isfinite(v) and e < 1e-6 * (1 + abs(v)):
-            return True
-        return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) else None
+            return True if steady((v, e), body, x, lo, hi) else None
+        waves = body.has(WAVES)                     # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
+        return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) and not waves else None
+    plain = all(isinstance(q, (WAVES, sp.exp, sp.log, sp.sinh, sp.cosh, sp.tanh, sp.Abs, sp.sign, sp.Max, sp.Min)) for q in body.atoms(sp.Function, sp.Max, sp.Min) if q.has(x))      # SymPy calls sin(x)·J₀(x) periodic
+    if not (lo.is_finite and hi.is_finite) and plain and body.has(WAVES) and within(2, lambda: sp.periodicity(body, x)):
+        return False                                # every period adds the same, and within one the function is not 0
     return within(4, look)
 
 
@@ -2665,7 +2688,7 @@ def sign_hint(body, x):
 
 
 def agrees(body, x, lo, hi, out):
-    """Does the result match numerical integration at a few points? True also when that cannot be checked. Otherwise the numerical value, or False when it depends on names."""
+    """Does the result match numerical integration at a few points? True also when that cannot be checked. Otherwise the numerical value, False when it depends on names, or None when the numbers settle nothing, as for cos(x²) from 0 to ∞."""
     if isinstance(out, sp.Piecewise) and (x in out.free_symbols or all(undone(v) for v, _ in out.args)):
         return False                                # its cases depend on the variable of the integral
     names_ = sorted((body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}, key=str)
@@ -2704,10 +2727,12 @@ def agrees(body, x, lo, hi, out):
                 return True if err > 1e-9 * (1 + abs(got)) else got
             want = mpmath.mpmathify(sp.N(want, 20))
             size_ = 1 + abs(got)
-            return True if abs(got - want) < 1e-6 * size_ or err > 1e-9 * size_ and abs(got - want) < 300 * err else got
+            if abs(got - want) < 1e-6 * size_ or err > 1e-9 * size_ and abs(got - want) < 300 * err:
+                return True
+            return got if steady((got, err), put(body), x, put(lo), put(hi)) else None
         ok = within(3, look, True)
         if ok is not True:
-            return False if names_ else ok
+            return False if names_ and ok is not None else ok
     return True
 
 
@@ -2715,6 +2740,8 @@ def real_condition(c):
     """SymPy writes |arg(s)| < π/2 for s > 0."""
     a = c.lhs.args[0] if isinstance(c.lhs, sp.Abs) else c.lhs
     if isinstance(a, sp.arg) and a.args[0].is_real and (c.rhs in (sp.pi / 2, sp.pi) and isinstance(c, sp.StrictLessThan) or c.rhs == sp.pi / 2 and isinstance(c, sp.LessThan)):
+        return a.args[0] > 0
+    if isinstance(a, sp.arg) and a.args[0].is_real and isinstance(c, sp.Eq) and c.rhs == 0:
         return a.args[0] > 0
     return c
 
@@ -5989,6 +6016,9 @@ def as_integral(q):
     return sp.Integral(q.word[0].xreplace({x: y}) * pdf, (y, lo, hi))
 
 
+UNSETTLED = set()                                   # the integrals of this claim that numbers did not settle, so that they are tried only once
+
+
 def numeric_integrals(e):
     """(value, error bound) for a number with integrals in it that SymPy could not find."""
     e = e.xreplace({q: w for q in e.free_symbols if (w := as_integral(q)) is not None})
@@ -5996,8 +6026,11 @@ def numeric_integrals(e):
     for q in e.atoms(sp.Integral):
         if len(q.limits) != 1 or len(q.limits[0]) != 3 or q.function.has(sp.Integral):
             return None
+        if TESTING and q in UNSETTLED:
+            return None
         got = within(4, lambda: quadrature(q.function, *q.limits[0]))
-        if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])):
+        if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])) or not within(4, lambda: steady(got, q.function, *q.limits[0]), False):
+            UNSETTLED.add(q)
             return None
         new[q], err = sp.Float(str(got[0].real), 25), err + sp.Float(str(max(got[1], mpmath.mpf(10)**-14 * (1 + abs(got[0])))), 25)
     v = number(e.xreplace(new))
@@ -6607,6 +6640,8 @@ TESTING = []                                        # not empty while a claim is
 
 
 def verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
+    if not TESTING:
+        UNSETTLED.clear()
     TESTING.append(1)
     try:
         return verdict_(a, b, rel, digits, given, where, equal)
@@ -6815,10 +6850,16 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         rest, when = [a - b], ""
         if any(x.has(sp.nan, sp.zoo) for x in (a, b)):
             raise MathError("One side has no value.")
+        unknown = {q: sp.Dummy(real=True) for x in (a, b) if isinstance(x, sp.Basic) for q in x.atoms(sp.Integral)}      # SymPy gives a number also for an integral without a value
         try:
-            r = {"<": sp.Lt, ">": sp.Gt, r"\leq": sp.Le, r"\geq": sp.Ge, r"\neq": sp.Ne}[rel](a, b)
+            r = {"<": sp.Lt, ">": sp.Gt, r"\leq": sp.Le, r"\geq": sp.Ge, r"\neq": sp.Ne}[rel](*[q.xreplace(unknown) if isinstance(q, sp.Basic) else q for q in (a, b)])
         except TypeError:
             raise MathError("One side is not a real number, so the two sides cannot be compared.")
+        if unknown and isinstance(a - b, sp.Basic) and (a - b).is_number and (a - b).has(sp.Integral):
+            got = within(9, lambda: number(a - b))
+            if not got or abs(got[0]) <= got[1]:
+                return dict(status="open", note="I could not decide this one.")
+            r = sp.sympify(HOLDS[rel](1 if got[0] > 0 else -1))
         if r in (sp.true, sp.false) or r == True or r == False:
             return dict(status="true" if r else "false", **({} if r else dict(tex=f"{tex(a)}\\text{{ {IS_NOT[rel]} }}{tex(b)}")))
     wholes = {x.whole for q in (a, b) if isinstance(q, sp.Basic) for x in q.free_symbols if isinstance(x, Entry)} if rel != "=" else ()
@@ -6890,7 +6931,7 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         return dict(status="true", note=why, why=why)
     if not is_any(a) and rel != r"\neq":
         if rel != "=" and within(3, lambda: by_facts(a - b, rel, given, [x for k, x in where if k == "least"]), False) or within(4, lambda: by_signs(a - b if rel != "=" else sp.Add(*rest) if len(rest) == 1 else sp.Symbol("x"), rel, given), False):
-            return dict(status="true")
+            return dict(status="true", **({"tex": r"\text{when }" + when} if rel == "=" and when else {}))
         if rel in (r"\leq", r"\geq"):
             low, high = (a, b) if rel == r"\leq" else (b, a)
             why = within(4, lambda: by_log_sum(high - low, equal)) if any(x.has(sp.log, Atom) for x in (a, b)) else None
