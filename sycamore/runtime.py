@@ -2608,7 +2608,7 @@ def converges(body, x, lo, hi):
         v, e = quadrature(body, x, lo, hi)
         if mpmath.isfinite(v) and e < 1e-6 * (1 + abs(v)):
             return True if steady((v, e), body, x, lo, hi) else None
-        waves = not (lo.is_finite and hi.is_finite) or body.has(sp.sin, sp.cos)        # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
+        waves = body.has(sp.sin, sp.cos)            # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
         return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) and not waves else None
     if not (lo.is_finite and hi.is_finite) and body.has(sp.sin, sp.cos) and within(2, lambda: sp.periodicity(body, x)):
         return False                                # every period adds the same, and within one the function is not 0
