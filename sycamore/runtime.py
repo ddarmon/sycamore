@@ -3240,6 +3240,11 @@ def merged(body, x, lo, hi, out):
     def own(u):
         """Is the logarithm of u that of one factor, which can be divided by its slope, or of two whose angles cancel, as those of 1 + iz and 1 - iz do? Their sum is a real number p ≥ 0."""
         top, below = sp.fraction(sp.together(u))
+        groups = [g for n in (2, 3) for g in itertools.combinations([es for es in ends if es], n)]
+        for g in groups:
+            for es in itertools.product(*g):
+                if free(top * below / sp.Mul(*es)) and not (len(es) == 2 and not below.free_symbols and sp.expand(sum(es)).is_nonnegative):
+                    return False                    # it can be that of these factors, whatever else has the same value
         if any(w != 0 and free(top * below / w) for es, k in zip(both, slopes) for e in (*es, sp.Mul(*es)) for w in ([e] if k.has(s) else [e, e * k])):
             return True
         pairs = [(a, b) for m, es in enumerate(ends) for other in ends[m + 1:] for a in es for b in other]
@@ -3247,7 +3252,8 @@ def merged(body, x, lo, hi, out):
 
     def few(u):
         """Has u something to do with no more than one factor?"""
-        shares = lambda e: within(2, lambda: bool(sp.gcd(sp.numer(sp.together(u)), sp.numer(sp.together(e)), extension=True).free_symbols), True)
+        roots = lambda e: {r for r in e.atoms(sp.Pow) if r.free_symbols and not r.exp.is_integer and r.base != sp.E}
+        shares = lambda e: bool(roots(e) - roots(u)) or within(2, lambda: bool(sp.gcd(sp.numer(sp.together(u)), sp.numer(sp.together(e)), extension=True).free_symbols), True)
         return sum(any(map(shares, es)) for es in ends) < 2
 
     def safe(q):
@@ -3258,7 +3264,8 @@ def merged(body, x, lo, hi, out):
             return few(u)
         plain = isinstance(q, sp.log) and not any(r.free_symbols and not r.exp.is_integer and r.base != sp.E for r in u.atoms(sp.Pow))
         return not plain and few(u)                 # no common factor found is not enough for ln(z² + 2·10⁶)
-    return any(not safe(q) for q in cuts_of(out) if q.args[0].free_symbols)
+    shown = out.replace(lambda q: isinstance(q, sp.Integral), lambda q: sp.Integer(0))      # a case can be the integral as it was
+    return any(not safe(q) for q in cuts_of(shown) if q.args[0].free_symbols)
 
 
 def new_cuts(body, x, lo, hi, out):
