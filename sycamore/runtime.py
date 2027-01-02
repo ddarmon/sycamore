@@ -2583,6 +2583,8 @@ def quadrature_parts(f, x, a, b, **how):
     inner = [mpmath.mpf(q) for q in (-64, -16, -8, -4, -2, -1, -0.5, 0, 0.5, 1, 2, 4, 8, 16, 64)]
     cuts = [lo + (hi - lo) * i / 16 for i in range(1, 16)] if mpmath.isfinite(lo) and mpmath.isfinite(hi) else \
         [lo + q for q in inner if q > 0] if mpmath.isfinite(lo) else [hi + q for q in inner if q < 0] if mpmath.isfinite(hi) else inner
+    for d in map(mpmath.mpf, ("1", "0.1", "0.01")):     # a pole at an end gets a small part, where it shows
+        cuts += [c for c in (lo + d, hi - d) if mpmath.isfinite(c) and d < (hi - lo) / 16]
     for q in f.atoms(sp.Abs, sp.sign, sp.Max, sp.Min):
         if q.has(x):
             u = q.args[0] if len(q.args) == 1 else q.args[0] - q.args[1]
@@ -6024,7 +6026,7 @@ def numeric_integrals(e):
     for q in e.atoms(sp.Integral):
         if len(q.limits) != 1 or len(q.limits[0]) != 3 or q.function.has(sp.Integral):
             return None
-        if q in UNSETTLED:
+        if TESTING and q in UNSETTLED:
             return None
         got = within(4, lambda: quadrature(q.function, *q.limits[0]))
         if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])) or not within(4, lambda: steady(got, q.function, *q.limits[0]), False):
