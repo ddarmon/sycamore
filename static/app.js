@@ -828,9 +828,9 @@ async function leave() {                             // true when everything is 
 // A sheet that was opened from outside the folder for sheets has its path for a name. The page shows the last part.
 const short = n => n.slice(n.lastIndexOf('/') + 1), within = n => n.slice(0, n.lastIndexOf('/') + 1);
 let where = '';                                     // the folder of such a sheet
-let shown = '', asked = '';                         // what the page last put in the field for the name, and the name that was last asked for there
+let naming = false;                                 // someone is typing a name that is not asked for yet
 function showName(typing = false) {                 // with typing, a name that someone is typing stays
-  if (!typing || document.activeElement !== $('#name') || [shown, asked].includes($('#name').value.trim())) $('#name').value = shown = short(name);
+  if (!typing || !naming || document.activeElement !== $('#name')) { $('#name').value = short(name); naming = false; }
   $('#name').title = (where && `In ${where}. `) + 'Click or press F2 to change the name'; document.title = `${short(name)} - Sycamore`;
 }
 // What is wrong with a name for a sheet, or nothing.
@@ -845,19 +845,19 @@ async function setName(from, to) {
 let renames = 0, renameNo = 0;                      // the new names that are not on disk yet, and the number of the latest one
 async function rename(n) {
   if (!n || n === short(name) && !renames) return showName();
-  if (wrongName(n)) { showName(); return say(wrongName(n)); }
+  if (wrongName(n) && !renames) { showName(); return say(wrongName(n)); }
   const mine = visit, no = ++renameNo; let wrong = '', moved = false;
   const move = async () => {                        // name is read only now: another new name can have been on its way
     if (mine !== visit || n === short(name)) return true;
     wrong = await setName(name, n); if (!wrong && mine === visit) { name = within(name) + n; moved = true; } return true;
   };
-  asked = n; renames++; writes++; await (saving = saving.then(write, write).then(move, move)); renames--;      // no save in between, which would go to the old name
-  if (mine !== visit) return;
+  renames++; writes++; await (saving = saving.then(write, write).then(move, move)); renames--;      // no save in between, which would go to the old name
+  if (mine !== visit) return list();
   if (!renames) showName(true);
   if (moved) { stay(); dirty = touched; }
-  await save(); if (mine !== visit) return;
-  if (wrong) say(wrong); else if (moved && no === renameNo) say(`Renamed to ${n}`);      // not after a later name was refused
-  if (moved) list();
+  const now = name; await save(); if (moved) list(); if (mine !== visit) return;
+  if (wrong) { if (name === now) say(wrong); }      // otherwise the save has just said that it made a copy
+  else if (moved && no === renameNo) say(`Renamed to ${n}`);      // not after a later name was refused
 }
 const askName = () => { $('#name').focus(); $('#name').select(); };
 async function list() {
@@ -1043,7 +1043,8 @@ $('#undo').onclick = () => undo(true); $('#redo').onclick = () => redo(true); $(
 $('#update').onclick = async () => { if (await leave()) { dirty = false; location.reload(); } };
 $('#new').onclick = fresh; $('#open').onchange = e => e.target.value && open(e.target.value);
 $('#name').onkeydown = e => { if (e.key === 'Escape') showName(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); command(last); } };
-$('#name').onchange = e => rename(e.target.value.trim());
+$('#name').oninput = () => { naming = true; };
+$('#name').onchange = e => { naming = false; rename(e.target.value.trim()); };
 document.addEventListener('keydown', e => { if (name && e.ctrlKey && !e.metaKey && (e.key === 'm' || e.key === 't')) { e.preventDefault(); e.stopPropagation(); focus(add(e.key === 'm' ? 'math' : 'text').id); } }, true);
 $('#remove').onclick = () => { const c = cellOf(last); if (c) remove(mode === 'command' ? picked().map(c => c.id) : [c.id]); };
 keypad({start: f => { f._mathfield.flushInlineShortcutBuffer(); letters = ''; }, bold, hide: () => { evaluate(); command(last); }});
