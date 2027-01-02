@@ -2539,7 +2539,7 @@ def definite(body, x, lo, hi):
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
         if (told := converges(body, x, lo, hi)) is False:
             raise Finding("This integral does not converge.")
-        if told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+        if told is None and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
             raise Finding("I cannot tell whether this integral converges.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
@@ -2599,6 +2599,9 @@ def steady(got, f, x, a, b):
     return got[1] <= 1e-9 or abs(quadrature(f, x, a, b, maxdegree=8)[0] - got[0]) < 1e-9 * abs(got[0])
 
 
+WAVES = sp.functions.elementary.trigonometric.TrigonometricFunction
+
+
 def converges(body, x, lo, hi):
     """True or False when numbers settle it, else None."""
     if (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
@@ -2608,9 +2611,10 @@ def converges(body, x, lo, hi):
         v, e = quadrature(body, x, lo, hi)
         if mpmath.isfinite(v) and e < 1e-6 * (1 + abs(v)):
             return True if steady((v, e), body, x, lo, hi) else None
-        waves = body.has(sp.sin, sp.cos)            # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
+        waves = body.has(WAVES)                     # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
         return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) and not waves else None
-    if not (lo.is_finite and hi.is_finite) and body.has(sp.sin, sp.cos) and within(2, lambda: sp.periodicity(body, x)):
+    plain = all(isinstance(q, (WAVES, sp.exp, sp.log, sp.sinh, sp.cosh, sp.tanh, sp.Abs, sp.sign, sp.Max, sp.Min)) for q in body.atoms(sp.Function, sp.Max, sp.Min) if q.has(x))      # SymPy calls sin(x)·J₀(x) periodic
+    if not (lo.is_finite and hi.is_finite) and plain and body.has(WAVES) and within(2, lambda: sp.periodicity(body, x)):
         return False                                # every period adds the same, and within one the function is not 0
     return within(4, look)
 
@@ -6833,10 +6837,13 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         rest, when = [a - b], ""
         if any(x.has(sp.nan, sp.zoo) for x in (a, b)):
             raise MathError("One side has no value.")
+        unknown = {q: sp.Dummy(real=True) for x in (a, b) if isinstance(x, sp.Basic) for q in x.atoms(sp.Integral)}      # SymPy gives a number also for an integral without a value
         try:
-            r = {"<": sp.Lt, ">": sp.Gt, r"\leq": sp.Le, r"\geq": sp.Ge, r"\neq": sp.Ne}[rel](a, b)
+            r = {"<": sp.Lt, ">": sp.Gt, r"\leq": sp.Le, r"\geq": sp.Ge, r"\neq": sp.Ne}[rel](*[q.xreplace(unknown) if isinstance(q, sp.Basic) else q for q in (a, b)])
         except TypeError:
             raise MathError("One side is not a real number, so the two sides cannot be compared.")
+        if unknown and isinstance(a - b, sp.Basic) and (a - b).is_number and (got := within(9, lambda: number(a - b))) and abs(got[0]) > got[1]:
+            r = sp.sympify(HOLDS[rel](1 if got[0] > 0 else -1))
         if r in (sp.true, sp.false) or r == True or r == False:
             return dict(status="true" if r else "false", **({} if r else dict(tex=f"{tex(a)}\\text{{ {IS_NOT[rel]} }}{tex(b)}")))
     wholes = {x.whole for q in (a, b) if isinstance(q, sp.Basic) for x in q.free_symbols if isinstance(x, Entry)} if rel != "=" else ()
