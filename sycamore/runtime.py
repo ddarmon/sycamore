@@ -2633,7 +2633,7 @@ def poles(body, x, lo, hi):
         else:
             roots = within(3, lambda: sp.solve(q.base, x))
         if roots is None:
-            if not (lo.is_number and hi.is_number):
+            if not (lo.is_number and hi.is_number) or q.base.free_symbols - {x}:
                 note("I did not check whether the function is finite between the limits.")
             continue
         for r in roots:
@@ -3228,12 +3228,37 @@ def merged(body, x, lo, hi, out):
     us = {q.args[0] for q in body.atoms(sp.Pow, *CUTS) if q.args[0].has(x) and q.args[0].is_polynomial(x) and not (isinstance(q, sp.Pow) and q.exp.is_integer and q.exp.is_nonnegative)}
     s, here = along_way(x, lo, hi)
     parts = lambda u: [u] if straight(here(u), s) or straight(here(-u), s) else [g for g, _ in within(2, lambda: sp.factor_list(u)[1], [(u, 1)]) if g.has(x)]      # x³ + 1 from 0 turns as one
-    ends = [[e for e in (g.xreplace({x: v}) for v in (lo, hi) if v.is_finite is not False) if e.free_symbols] for g in {g for u in us for g in parts(u)}]
+    factors = {g for u in us for g in parts(u)}
+    both = [[g.xreplace({x: v}) for v in (lo, hi) if v.is_finite is not False] for g in factors]
+    ends = [[e for e in es if e.free_symbols] for es in both]
     if len([e for e in ends if e]) < 2:
         return False
-    shares = lambda u, e: bool(within(2, lambda: sp.gcd(u, sp.numer(sp.together(e))), sp.Integer(1)).free_symbols)
-    alone = lambda u: any(not within(2, lambda: sp.cancel(u / e), u).free_symbols for es in ends for e in es)
-    return any(not alone(u) and sum(any(shares(u, e) for e in es) for es in ends) > 1 for q in cuts_of(out) if q.args[0].free_symbols for u in [sp.expand(sp.Mul(*sp.fraction(sp.together(q.args[0]))))])
+    slopes = [sp.diff(here(g), s) for g in factors]
+    free = lambda u: not within(2, lambda: sp.cancel(sp.expand(u)), u).free_symbols
+    given = {q.args[0] for q in cuts_of(body) if not q.has(x)}
+
+    def own(u):
+        """Is the logarithm of u that of one factor, which can be divided by its slope, or of two whose angles cancel, as those of 1 + iz and 1 - iz do? Their sum is a real number p ≥ 0."""
+        top, below = sp.fraction(sp.together(u))
+        if any(w != 0 and free(top * below / w) for es, k in zip(both, slopes) for e in (*es, sp.Mul(*es)) for w in ([e] if k.has(s) else [e, e * k])):
+            return True
+        pairs = [(a, b) for m, es in enumerate(ends) for other in ends[m + 1:] for a in es for b in other]
+        return not below.free_symbols and any(sp.expand(a + b).is_nonnegative and free(top / (a * b)) for a, b in pairs)
+
+    def few(u):
+        """Has u something to do with no more than one factor?"""
+        shares = lambda e: within(2, lambda: bool(sp.gcd(sp.numer(sp.together(u)), sp.numer(sp.together(e)), extension=True).free_symbols), True)
+        return sum(any(map(shares, es)) for es in ends) < 2
+
+    def safe(q):
+        u = q.args[0]
+        if own(u):
+            return True
+        if u in given:                              # it was in the integral already
+            return few(u)
+        plain = isinstance(q, sp.log) and not any(r.free_symbols and not r.exp.is_integer and r.base != sp.E for r in u.atoms(sp.Pow))
+        return not plain and few(u)                 # no common factor found is not enough for ln(z² + 2·10⁶)
+    return any(not safe(q) for q in cuts_of(out) if q.args[0].free_symbols)
 
 
 def new_cuts(body, x, lo, hi, out):
