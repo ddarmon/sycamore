@@ -2539,7 +2539,7 @@ def definite(body, x, lo, hi):
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
         if (told := converges(body, x, lo, hi)) is False:
             raise Finding("This integral does not converge.")
-        if told is None and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+        if told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
             raise Finding("I cannot tell whether this integral converges.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
@@ -2575,8 +2575,9 @@ def definite(body, x, lo, hi):
     return out
 
 
-def quadrature(f, x, a, b, **how):
-    """(value, error estimate) of a numerical integral of f from a to b, taken in many parts."""
+@functools.lru_cache(maxsize=32)
+def quadrature_parts(f, x, a, b, **how):
+    """[(value, error estimate)] of a numerical integral of f from a to b, for each of many parts."""
     g, conv = sp.lambdify(x, f, NUMERIC), lambda e: mpmath.mpf(str(sp.N(e, 20))) if e.is_finite else mpmath.inf if e > 0 else -mpmath.inf
     lo, hi, sign = (conv(a), conv(b), 1) if not a > b else (conv(b), conv(a), -1)
     inner = [mpmath.mpf(q) for q in (-64, -16, -8, -4, -2, -1, -0.5, 0, 0.5, 1, 2, 4, 8, 16, 64)]
@@ -2587,16 +2588,20 @@ def quadrature(f, x, a, b, **how):
             u = q.args[0] if len(q.args) == 1 else q.args[0] - q.args[1]
             cuts += [conv(r) for r in crossings(u, x, *((a, b) if not a > b else (b, a))) or [] if lo < conv(r) < hi]
     cuts = [lo, *sorted(set(cuts)), hi]
-    total_, err = mpmath.mpf(0), mpmath.mpf(0)
-    for p, q in zip(cuts, cuts[1:]):
-        v, e = mpmath.quad(g, [p, q], error=True, **how)
-        total_, err = total_ + v, err + e
-    return sign * total_, err
+    return [(sign * v, e) for v, e in (mpmath.quad(g, [p, q], error=True, **how) for p, q in zip(cuts, cuts[1:]))]
+
+
+def quadrature(f, x, a, b):
+    """(value, error estimate) of a numerical integral of f from a to b."""
+    vs, es = zip(*quadrature_parts(f, x, a, b))
+    return sum(vs, mpmath.mpf(0)), sum(es, mpmath.mpf(0))
 
 
 def steady(got, f, x, a, b):
     """Is a numerical integral the same with more points? mpmath never gives the error of a part as more than 1, also when there is no value, as for sin from 0 to ∞, where the number only looks exact because it is large."""
-    return got[1] <= 1e-9 or abs(quadrature(f, x, a, b, maxdegree=8)[0] - got[0]) < 1e-9 * abs(got[0])
+    if got[1] <= 1e-9:
+        return True
+    return all(abs(v - w) < (1e-9 * (1 + abs(v)) if e <= 1e-9 else 1e-12 * abs(v)) for (v, e), (w, _) in zip(quadrature_parts(f, x, a, b), quadrature_parts(f, x, a, b, maxdegree=8)))      # each part by itself: 1/x at 0 does not show beside 10¹²
 
 
 WAVES = sp.functions.elementary.trigonometric.TrigonometricFunction
@@ -6009,6 +6014,9 @@ def as_integral(q):
     return sp.Integral(q.word[0].xreplace({x: y}) * pdf, (y, lo, hi))
 
 
+UNSETTLED = set()                                   # the integrals of this claim that numbers did not settle, so that they are tried only once
+
+
 def numeric_integrals(e):
     """(value, error bound) for a number with integrals in it that SymPy could not find."""
     e = e.xreplace({q: w for q in e.free_symbols if (w := as_integral(q)) is not None})
@@ -6016,10 +6024,11 @@ def numeric_integrals(e):
     for q in e.atoms(sp.Integral):
         if len(q.limits) != 1 or len(q.limits[0]) != 3 or q.function.has(sp.Integral):
             return None
-        got = within(4, lambda: quadrature(q.function, *q.limits[0]))
-        if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])):
+        if q in UNSETTLED:
             return None
-        if not within(4, lambda: steady(got, q.function, *q.limits[0]), False):
+        got = within(4, lambda: quadrature(q.function, *q.limits[0]))
+        if got is None or not mpmath.isfinite(got[0]) or got[0].imag or got[1] > 1e-9 * (1 + abs(got[0])) or not within(4, lambda: steady(got, q.function, *q.limits[0]), False):
+            UNSETTLED.add(q)
             return None
         new[q], err = sp.Float(str(got[0].real), 25), err + sp.Float(str(max(got[1], mpmath.mpf(10)**-14 * (1 + abs(got[0])))), 25)
     v = number(e.xreplace(new))
@@ -6629,6 +6638,8 @@ TESTING = []                                        # not empty while a claim is
 
 
 def verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
+    if not TESTING:
+        UNSETTLED.clear()
     TESTING.append(1)
     try:
         return verdict_(a, b, rel, digits, given, where, equal)
@@ -6842,7 +6853,10 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
             r = {"<": sp.Lt, ">": sp.Gt, r"\leq": sp.Le, r"\geq": sp.Ge, r"\neq": sp.Ne}[rel](*[q.xreplace(unknown) if isinstance(q, sp.Basic) else q for q in (a, b)])
         except TypeError:
             raise MathError("One side is not a real number, so the two sides cannot be compared.")
-        if unknown and isinstance(a - b, sp.Basic) and (a - b).is_number and (got := within(9, lambda: number(a - b))) and abs(got[0]) > got[1]:
+        if unknown and isinstance(a - b, sp.Basic) and (a - b).is_number and (a - b).has(sp.Integral):
+            got = within(9, lambda: number(a - b))
+            if not got or abs(got[0]) <= got[1]:
+                return dict(status="open", note="I could not decide this one.")
             r = sp.sympify(HOLDS[rel](1 if got[0] > 0 else -1))
         if r in (sp.true, sp.false) or r == True or r == False:
             return dict(status="true" if r else "false", **({} if r else dict(tex=f"{tex(a)}\\text{{ {IS_NOT[rel]} }}{tex(b)}")))
