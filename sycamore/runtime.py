@@ -2537,8 +2537,10 @@ def definite(body, x, lo, hi):
     if not out.has(sp.nan, sp.zoo) and not out.has(sp.AccumBounds):
         out = one_infinity(out)
     if out.has(sp.nan, sp.zoo, sp.AccumBounds) or out.has(sp.oo, -sp.oo) and not isinstance(out, sp.Piecewise) and out not in (sp.oo, -sp.oo):
-        if (told := converges(body, x, lo, hi)) is False or told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+        if (told := converges(body, x, lo, hi)) is False:
             raise Finding("This integral does not converge.")
+        if told is None and out.has(sp.AccumBounds) and not (body.free_symbols | lo.free_symbols | hi.free_symbols) - {x}:
+            raise Finding("I cannot tell whether this integral converges.")
         return sp.Integral(body, (x, lo, hi))       # SymPy found nothing usable
     if out.has(sp.Integral) and not isinstance(out, sp.Piecewise) or body.has(sp.Indexed, AppliedUndef):
         return out
@@ -2606,7 +2608,10 @@ def converges(body, x, lo, hi):
         v, e = quadrature(body, x, lo, hi)
         if mpmath.isfinite(v) and e < 1e-6 * (1 + abs(v)):
             return True if steady((v, e), body, x, lo, hi) else None
-        return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) else None
+        waves = not (lo.is_finite and hi.is_finite) or body.has(sp.sin, sp.cos)        # then the error can be large although there is a value, as for sin(x)/(x² + 2x + 2)
+        return False if not mpmath.isfinite(v) or e > 1e-2 * (1 + abs(v)) and not waves else None
+    if not (lo.is_finite and hi.is_finite) and body.has(sp.sin, sp.cos) and within(2, lambda: sp.periodicity(body, x)):
+        return False                                # every period adds the same, and within one the function is not 0
     return within(4, look)
 
 
@@ -6903,7 +6908,7 @@ def plain_verdict(a, b, rel="=", digits=None, given=(), where=(), equal=()):
         return dict(status="true", note=why, why=why)
     if not is_any(a) and rel != r"\neq":
         if rel != "=" and within(3, lambda: by_facts(a - b, rel, given, [x for k, x in where if k == "least"]), False) or within(4, lambda: by_signs(a - b if rel != "=" else sp.Add(*rest) if len(rest) == 1 else sp.Symbol("x"), rel, given), False):
-            return dict(status="true")
+            return dict(status="true", **({"tex": r"\text{when }" + when} if rel == "=" and when else {}))
         if rel in (r"\leq", r"\geq"):
             low, high = (a, b) if rel == r"\leq" else (b, a)
             why = within(4, lambda: by_log_sum(high - low, equal)) if any(x.has(sp.log, Atom) for x in (a, b)) else None
